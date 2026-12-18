@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: paybridge-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: paybridge
+      POSTGRES_PASSWORD: paybridge
+      POSTGRES_DB: paybridge
+    ports:
+      - '5432:5432'
+    volumes:
+      - paybridge_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U paybridge -d paybridge']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: paybridge-api
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://paybridge:paybridge@postgres:5432/paybridge
+    ports:
+      - '4000:4000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles:
+      - full
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: apps/dashboard/Dockerfile
+    container_name: paybridge-dashboard
+    env_file:
+      - .env
+    ports:
+      - '3000:3000'
+    depends_on:
+      - api
+    profiles:
+      - full
+
+volumes:
+  paybridge_pgdata:
