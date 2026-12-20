@@ -7,10 +7,85 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Define your core PayBridge models here:
-// - ProviderConfig
-// - Transaction
-// - Refund
-// - WebhookEvent
-// - WebhookAttempt
-// - IdempotencyKey (optional)
+/**
+ * Stores credentials for payment providers (Paystack, Flutterwave).
+ */
+model ProviderConfig {
+  id                String   @id @default(uuid())
+  provider          String   @unique
+  secretKey         String
+  webhookSecretHash String?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+/**
+ * Stores the state of every payment transaction initiated via PayBridge.
+ */
+model Transaction {
+  id                    String   @id @default(uuid())
+  reference             String   @unique
+  provider              String
+  providerTransactionId String?
+  
+  amountMinor           Int
+  currency              String
+  status                String
+  
+  customerEmail         String
+  customerName          String?
+  
+  metadata              Json?
+  
+  paidAt                DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  refunds               Refund[]
+}
+
+/**
+ * Tracks refunds related to transactions.
+ */
+model Refund {
+  id                String   @id @default(uuid())
+  providerRefundId  String   @unique
+  amountMinor       Int
+  status            String
+  reason            String?
+  
+  transactionId     String
+  transaction       Transaction @relation(fields: [transactionId], references: [id])
+  
+  createdAt         DateTime @default(now())
+}
+
+/**
+ * Records incoming webhook events for reliable background processing.
+ */
+model WebhookEvent {
+  id           String   @id @default(uuid())
+  provider     String
+  payload      Json
+  dedupKey     String   @unique
+  status       String   @default("pending")
+  
+  attempts     WebhookAttempt[]
+  
+  createdAt    DateTime @default(now())
+}
+
+/**
+ * Tracks individual processing attempts for a specific webhook event.
+ */
+model WebhookAttempt {
+  id             String   @id @default(uuid())
+  webhookEventId String
+  webhookEvent   WebhookEvent @relation(fields: [webhookEventId], references: [id])
+  
+  responseStatus Int?
+  error          String?
+  
+  createdAt      DateTime @default(now())
+}
