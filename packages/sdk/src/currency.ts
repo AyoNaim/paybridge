@@ -106,6 +106,20 @@ export function majorToMinor(amountMajor: number, currency: string): number {
   return amountMinor;
 }
 
+/**
+ * Extracts a valid 3-letter currency code from an object, or returns a fallback.
+ * Useful for handling provider responses that might use different casing or keys.
+ */
+export function extractCurrency(data: unknown, fallback = "NGN"): string {
+  if (data && typeof data === "object") {
+    const val = (data as any).currency || (data as any).Currency;
+    if (typeof val === "string" && /^[A-Za-z]{3}$/.test(val)) {
+      return normaliseCurrency(val);
+    }
+  }
+  return normaliseCurrency(fallback);
+}
+
 function expandScientificNotation(value: string): string {
   const [coefficient = "", exponentString] = value.toLowerCase().split("e");
 
