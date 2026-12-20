@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import { PayBridgeError } from "../../errors.js";
 import {
     type GetTransactionInput,
@@ -20,10 +19,11 @@ import {
     paystackInitializeResponseSchema,
     paystackRefundResponseSchema,
     paystackVerifyResponseSchema,
-    paystackWebhookEnvelopeSchema,
-    type PaystackChargeWebhookData,
-    type PaystackRefundWebhookData,
 } from "./paystack.schemas.js";
+import {
+    verifyPaystackWebhookSignature,
+    normalisePaystackWebhookEvent,
+} from "./paystack.webhook.js";
 
 /**
  * Paystack provider adapter implementing PayBridge's unified adapter contract.
@@ -147,69 +147,13 @@ export class PaystackAdapter implements PaymentProviderAdapter {
     verifyWebhookSignature(
         input: Omit<VerifyWebhookSignatureInput, "provider">,
     ): boolean {
-        const signature = input.headers["x-paystack-signature"];
-        if (!signature || typeof signature !== "string") {
-            return false;
-        }
-
-        const hmac = createHmac("sha512", this.config.secretKey);
-        const expectedSignature = hmac.update(input.rawBody).digest("hex");
-
-        return signature === expectedSignature;
+        return verifyPaystackWebhookSignature(input, this.config.secretKey);
     }
 
     normaliseWebhookEvent(
         input: Omit<NormaliseWebhookEventInput, "provider">,
     ): PayBridgeWebhookEvent {
-        const payload = typeof input.rawBody === "string" ? JSON.parse(input.rawBody) : input.rawBody;
-        const envelope = paystackWebhookEnvelopeSchema.parse(payload);
-        const occurredAt = new Date().toISOString();
-
-        switch (envelope.event) {
-            case "charge.success": {
-                const data = envelope.data as PaystackChargeWebhookData;
-                const event: PayBridgeWebhookEvent = {
-                    type: "payment.succeeded",
-                    provider: this.provider,
-                    dedupKey: `paystack_charge_${data.id}`,
-                    rawEventType: envelope.event,
-                    occurredAt: data.paid_at || occurredAt,
-                    reference: data.reference,
-                    providerTransactionId: data.id.toString(),
-                    amountMinor: data.amount,
-                    currency: data.currency,
-                    raw: payload,
-                };
-                if (data.customer?.email) event.customerEmail = data.customer.email;
-                return event;
-            }
-            case "refund.processed":
-            case "refund.failed": {
-                const data = envelope.data as PaystackRefundWebhookData;
-                return {
-                    type: "refund.updated",
-                    provider: this.provider,
-                    dedupKey: `paystack_refund_${data.id}`,
-                    rawEventType: envelope.event,
-                    occurredAt: data.created_at || occurredAt,
-                    providerRefundId: data.id.toString(),
-                    transactionReference: (data as any).transaction_reference || "unknown",
-                    status: this.mapRefundStatus(data.status),
-                    amountMinor: data.amount,
-                    currency: data.currency,
-                    raw: payload,
-                };
-            }
-            default:
-                return {
-                    type: "provider.unmapped",
-                    provider: this.provider,
-                    dedupKey: `paystack_unmapped_${occurredAt}`,
-                    rawEventType: envelope.event,
-                    occurredAt,
-                    raw: payload,
-                };
-        }
+        return normalisePaystackWebhookEvent(input);
     }
 
     private async request(

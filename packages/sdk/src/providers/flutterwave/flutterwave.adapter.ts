@@ -1,5 +1,5 @@
 import { PayBridgeError } from "../../errors.js";
-import { minorToMajor, majorToMinor, extractCurrency } from "../../currency.js";
+import { minorToMajor, majorToMinor } from "../../currency.js";
 import {
     type GetTransactionInput,
     type InitialisePaymentInput,
@@ -20,10 +20,11 @@ import {
     flutterwaveInitializeResponseSchema,
     flutterwaveRefundResponseSchema,
     flutterwaveVerifyResponseSchema,
-    flutterwaveWebhookEnvelopeSchema,
-    type FlutterwaveChargeWebhookData,
-    type FlutterwaveRefundWebhookData,
 } from "./flutterwave.schemas.js";
+import {
+    verifyFlutterwaveWebhookSignature,
+    normaliseFlutterwaveWebhookEvent,
+} from "./flutterwave.webhook.js";
 
 /**
  * Flutterwave provider adapter implementing PayBridge's unified adapter contract.
@@ -161,69 +162,13 @@ export class FlutterwaveAdapter implements PaymentProviderAdapter {
     verifyWebhookSignature(
         input: Omit<VerifyWebhookSignatureInput, "provider">,
     ): boolean {
-        const signature = input.headers["verif-hash"];
-        if (!signature || typeof signature !== "string") {
-            return false;
-        }
-
-        return signature === this.config.webhookSecretHash;
+        return verifyFlutterwaveWebhookSignature(input, this.config.webhookSecretHash);
     }
 
     normaliseWebhookEvent(
         input: Omit<NormaliseWebhookEventInput, "provider">,
     ): PayBridgeWebhookEvent {
-        const payload = typeof input.rawBody === "string" ? JSON.parse(input.rawBody) : input.rawBody;
-        const envelope = flutterwaveWebhookEnvelopeSchema.parse(payload);
-        const occurredAt = new Date().toISOString();
-
-        switch (envelope.event) {
-            case "charge.completed": {
-                const data = envelope.data as FlutterwaveChargeWebhookData;
-                const event: PayBridgeWebhookEvent = {
-                    type: "payment.succeeded",
-                    provider: this.provider,
-                    dedupKey: `flutterwave_charge_${data.id}`,
-                    rawEventType: envelope.event,
-                    occurredAt: data.created_at || occurredAt,
-                    reference: data.tx_ref,
-                    providerTransactionId: data.id.toString(),
-                    amountMinor: majorToMinor(data.amount, data.currency),
-                    currency: data.currency,
-                    raw: payload,
-                };
-                if (data.customer?.email) event.customerEmail = data.customer.email;
-                return event;
-            }
-            case "refund.completed": {
-                const data = envelope.data as FlutterwaveRefundWebhookData;
-                const currency = extractCurrency(data, "NGN");
-                const amountMajor = data.amount_refunded ?? data.AmountRefunded ?? 0;
-
-                const event: PayBridgeWebhookEvent = {
-                    type: "refund.updated",
-                    provider: this.provider,
-                    dedupKey: `flutterwave_refund_${data.id}`,
-                    rawEventType: envelope.event,
-                    occurredAt: data.created_at || data.createdAt || occurredAt,
-                    providerRefundId: data.id.toString(),
-                    transactionReference: data.flw_ref || data.FlwRef || "unknown",
-                    status: this.mapRefundStatus(data.status),
-                    amountMinor: majorToMinor(amountMajor, currency),
-                    currency,
-                    raw: payload,
-                };
-                return event;
-            }
-            default:
-                return {
-                    type: "provider.unmapped",
-                    provider: this.provider,
-                    dedupKey: `flutterwave_unmapped_${occurredAt}`,
-                    rawEventType: envelope.event,
-                    occurredAt,
-                    raw: payload,
-                };
-        }
+        return normaliseFlutterwaveWebhookEvent(input);
     }
 
     private async request(
