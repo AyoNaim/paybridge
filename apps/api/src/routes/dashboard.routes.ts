@@ -3,9 +3,9 @@
  */
 
 import type { FastifyPluginAsync } from "fastify";
-import prisma from "../lib/prisma.js";
+import prisma from "../persistence/db.js";
 
-const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
+export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     fastify.get('/overview', async (request) => {
         const [
             totalTransactions,
