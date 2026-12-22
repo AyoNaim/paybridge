@@ -5,7 +5,7 @@ import rawBody from "fastify-raw-body";
 
 import { env } from "./config/env.js";
 import { healthRoutes } from "./routes/health.routes.js";
-import { paymentsRoutes } from "./routes/payments.routes.js";
+import { paymentRoutes } from "./routes/payments.routes.js";
 import { webhooksRoutes } from "./routes/webhooks.routes.js";
 import { dashboardRoutes } from "./routes/dashboard.routes.js";
 
@@ -31,7 +31,7 @@ export async function createServer() {
     });
 
     await fastify.register(healthRoutes, { prefix: "/health" });
-    await fastify.register(paymentsRoutes, { prefix: "/payments" });
+    await fastify.register(paymentRoutes, { prefix: "/payments" });
     await fastify.register(webhooksRoutes, { prefix: "/webhooks" });
     await fastify.register(dashboardRoutes, { prefix: "/dashboard" });
 

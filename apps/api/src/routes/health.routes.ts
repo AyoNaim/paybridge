@@ -4,7 +4,7 @@
 
 import { FastifyPluginAsync } from "fastify";
 
-const healthRoutes: FastifyPluginAsync = async (fastify) => {
+export const healthRoutes: FastifyPluginAsync = async (fastify) => {
     fastify.get('/', async (request, reply) => {
         return { status: 'ok' };
     })

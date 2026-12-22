@@ -1,5 +1,57 @@
-/**
- * Replay service: validates event eligibility and re-queues failed or dead-lettered webhooks
- * without erasing prior attempt history.
- */
-export {};
+import prisma from "../persistence/db.js";
+import { webhookProcessorService } from "./webhook-processor.service.js";
+import { PayBridgeWebhookEvent } from "@paybridge/sdk";
+
+export class ReplayService {
+    async replayEvent(eventId: string): Promise<void> {
+        const webhookEvent = await prisma.webhookEvent.findUnique({
+            where: { id: eventId },
+        });
+
+        if (!webhookEvent) {
+            throw new Error(`Webhook event with ID ${eventId} not found.`);
+        }
+
+        // Set status to pending while attempting replay
+        await prisma.webhookEvent.update({
+            where: { id: eventId },
+            data: { status: "pending" },
+        });
+
+        try {
+            // Re-run the processor on the stored payload
+            await webhookProcessorService.processEvent(webhookEvent.payload as PayBridgeWebhookEvent);
+
+            // Mark event as succeeded upon successful replay
+            await prisma.webhookEvent.update({
+                where: { id: eventId },
+                data: { status: "succeeded" },
+            });
+
+            // Record successful attempt audit trail
+            await prisma.webhookAttempt.create({
+                data: {
+                    webhookEventId: eventId,
+                    responseStatus: 200,
+                },
+            });
+        } catch (error: any) {
+            // Mark event as failed if replay throws an error
+            await prisma.webhookEvent.update({
+                where: { id: eventId },
+                data: { status: "failed" },
+            });
+
+            // Record failed attempt audit trail
+            await prisma.webhookAttempt.create({
+                data: {
+                    webhookEventId: eventId,
+                    responseStatus: 500,
+                    error: error.message || String(error),
+                },
+            });
+
+            throw error;
+        }
+    }
+}
