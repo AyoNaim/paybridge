@@ -5,7 +5,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { PayBridgeClient } from "@paybridge/sdk";
 import { env } from "../config/env.js";
-import prisma from "../lib/prisma.js";
+import prisma from "../persistence/db.js";
 
 type Provider = "paystack" | "flutterwave";
 

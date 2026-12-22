@@ -1,4 +1,99 @@
+
+import prisma from "./db.js";
+
+import type {
+    InitialisePaymentInput,
+    TransactionStatus,
+    RefundResult,
+} from "@paybridge/sdk";
+
 /**
- * Persistence queries and atomic state updates for Transaction and Refund records.
+ * Records a new transaction in the database.
  */
-export {};
+async function create(data: InitialisePaymentInput) {
+    return prisma.transaction.create({
+        data: {
+            reference: data.reference,
+            provider: data.provider,
+            amountMinor: data.amountMinor,
+            currency: data.currency,
+            customerEmail: data.customerEmail,
+            customerName: data.customerName,
+            metadata: data.metadata,
+            status: "pending",
+        },
+    });
+}
+
+/**
+ * Finds a transaction by its unique reference.
+ */
+async function findByReference(reference: string) {
+    return prisma.transaction.findUnique({
+        where: { reference },
+        include: { refunds: true },
+    });
+}
+
+/**
+ * Updates a transaction's status and provider transaction ID.
+ */
+async function updateStatus(
+    reference: string,
+    status: TransactionStatus,
+    providerTransactionId?: string,
+) {
+    return prisma.transaction.update({
+        where: { reference },
+        data: {
+            status,
+            ...(providerTransactionId !== undefined && {
+                providerTransactionId,
+            }),
+            ...(status === "succeeded" && {
+                paidAt: new Date(),
+            }),
+        },
+    });
+}
+
+/**
+ * Records a refund against an existing transaction.
+ */
+async function createRefund(
+    data: Pick<
+        RefundResult,
+        "providerRefundId" | "amountMinor" | "status" | "reason"
+    > & {
+        transactionReference: string;
+    },
+) {
+    const transaction = await prisma.transaction.findUnique({
+        where: {
+            reference: data.transactionReference,
+        },
+    });
+
+    if (!transaction) {
+        throw new Error(
+            `Transaction with reference ${data.transactionReference} not found`,
+        );
+    }
+
+    return prisma.refund.create({
+        data: {
+            providerRefundId: data.providerRefundId,
+            amountMinor: data.amountMinor,
+            status: data.status,
+            reason: data.reason,
+            transactionId: transaction.id,
+        },
+    });
+}
+
+export const transactionsRepo = {
+    create,
+    findByReference,
+    updateStatus,
+    createRefund,
+};
