@@ -114,7 +114,7 @@ export default function OverviewPage() {
           </div>
           <div className="stat-meta">
             {data
-              ? `${data.summary.succeeded ?? data.summary.successfulTransactions} succeeded`
+              ? `${data.summary.successfulTransactions} succeeded`
               : "Loading summary"}
           </div>
         </div>
