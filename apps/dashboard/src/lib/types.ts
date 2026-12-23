@@ -1,4 +1,112 @@
 /**
  * Frontend TypeScript types for dashboard API responses (transactions, webhooks, providers).
  */
-export {};
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  pagination: PaginationMeta;
+}
+
+export interface RefundRecord {
+  id: string;
+  providerRefundId: string;
+  amountMinor: number;
+  status: string;
+  reason: string | null;
+  transactionId: string;
+  createdAt: string;
+}
+
+export interface TransactionSummaryRecord {
+  reference: string;
+  provider: string;
+  amountMinor: number;
+  currency: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface TransactionRecord extends TransactionSummaryRecord {
+  id: string;
+  providerTransactionId: string | null;
+  customerEmail: string;
+  customerName: string | null;
+  metadata: unknown;
+  paidAt: string | null;
+  updatedAt: string;
+  refunds?: RefundRecord[];
+}
+
+export interface WebhookAttemptRecord {
+  id: string;
+  webhookEventId: string;
+  responseStatus: number | null;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface WebhookEventRecord {
+  id: string;
+  provider: string;
+  payload: unknown;
+  dedupKey: string;
+  status: string;
+  createdAt: string;
+  attempts: WebhookAttemptRecord[];
+}
+
+export interface ProviderSummary {
+  provider: string;
+  isActive: boolean;
+}
+
+export interface ProviderConfigRecord {
+  id: string;
+  provider: string;
+  isActive: boolean;
+  hasWebhookSecret: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DashboardOverview {
+  summary: {
+    totalTransactions: number;
+    successfulTransactions: number;
+    pendingTransactions: number;
+    failedTransactions: number;
+    successfulVolumeMinor: number;
+  };
+  transactionsByProvider: { provider: string; count: number }[];
+  recentTransactions: TransactionSummaryRecord[];
+  providers: ProviderSummary[];
+  pendingWebhooks: number;
+  failedWebhooks: number;
+}
+
+export interface TransactionListParams {
+  page?: number;
+  limit?: number;
+  provider?: string;
+  status?: string;
+  search?: string;
+}
+
+export interface WebhookListParams {
+  page?: number;
+  limit?: number;
+  provider?: string;
+  status?: string;
+}
+
+export interface ReplayWebhookResponse {
+  message: string;
+  id: string;
+}

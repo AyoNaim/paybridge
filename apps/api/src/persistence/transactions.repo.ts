@@ -1,4 +1,4 @@
-
+import type { Prisma } from "@prisma/client";
 import prisma from "./db.js";
 
 import type {
@@ -18,8 +18,10 @@ async function create(data: InitialisePaymentInput) {
             amountMinor: data.amountMinor,
             currency: data.currency,
             customerEmail: data.customerEmail,
-            customerName: data.customerName,
-            metadata: data.metadata,
+            customerName: data.customerName ?? null,
+            ...(data.metadata !== undefined && {
+                metadata: data.metadata as Prisma.InputJsonValue,
+            }),
             status: "pending",
         },
     });
@@ -85,7 +87,7 @@ async function createRefund(
             providerRefundId: data.providerRefundId,
             amountMinor: data.amountMinor,
             status: data.status,
-            reason: data.reason,
+            ...(data.reason !== undefined && { reason: data.reason }),
             transactionId: transaction.id,
         },
     });

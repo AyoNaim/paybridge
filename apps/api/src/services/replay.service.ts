@@ -20,7 +20,7 @@ export class ReplayService {
 
         try {
             // Re-run the processor on the stored payload
-            await webhookProcessorService.processEvent(webhookEvent.payload as PayBridgeWebhookEvent);
+            await webhookProcessorService.processEvent(webhookEvent.payload as unknown as PayBridgeWebhookEvent);
 
             // Mark event as succeeded upon successful replay
             await prisma.webhookEvent.update({

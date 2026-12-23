@@ -61,3 +61,6 @@ export class WebhookWorker {
         }
     }
 }
+
+export const webhookWorker = new WebhookWorker();
+

@@ -20,8 +20,10 @@ export const webhooksRepo = {
         return prisma.webhookAttempt.create({
             data: {
                 webhookEventId: data.webhookEventId,
-                responseStatus: data.responseStatus,
-                error: data.error,
+                ...(data.responseStatus !== undefined && {
+                    responseStatus: data.responseStatus,
+                }),
+                ...(data.error !== undefined && { error: data.error }),
             },
         });
     },
