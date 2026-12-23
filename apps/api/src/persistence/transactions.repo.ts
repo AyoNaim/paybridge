@@ -65,9 +65,10 @@ async function updateStatus(
 async function createRefund(
     data: Pick<
         RefundResult,
-        "providerRefundId" | "amountMinor" | "status" | "reason"
+        "providerRefundId" | "amountMinor" | "status"
     > & {
         transactionReference: string;
+        reason?: string | undefined;
     },
 ) {
     const transaction = await prisma.transaction.findUnique({

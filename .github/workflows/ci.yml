@@ -36,6 +36,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Build SDK and generate Prisma client
+        run: |
+          npm run build --workspace=@paybridge/sdk
+          npm run prisma:generate --workspace=@paybridge/api
+
       - name: Typecheck workspaces
         run: npm run typecheck
 
