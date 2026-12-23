@@ -1,5 +1,8 @@
 /**
- * Typed HTTP client for calling apps/api dashboard endpoints.
+ * Typed HTTP client for calling PayBridge dashboard endpoints.
+ * - Browser calls go through Next.js's same-origin proxy (/api/proxy) with HTTP-only cookies
+ *   so DASHBOARD_AUTH_SECRET never reaches the browser or localStorage.
+ * - Server Component calls go directly to apps/api with the server-side Bearer secret.
  */
 
 import type {
@@ -13,7 +16,8 @@ import type {
   WebhookListParams,
 } from "./types";
 
-const API_BASE =
+const SERVER_API_BASE =
+  process.env.API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
   "http://localhost:4000";
@@ -35,12 +39,24 @@ async function fetcher<T>(
   endpoint: string,
   options: RequestInit = {},
 ): Promise<T> {
-  const response = await fetch(`${API_BASE}${endpoint}`, {
+  const isBrowser = typeof window !== "undefined";
+  const url = isBrowser
+    ? `/api/proxy${endpoint}`
+    : `${SERVER_API_BASE}${endpoint}`;
+
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (!isBrowser && process.env.DASHBOARD_AUTH_SECRET) {
+    headers.set("Authorization", `Bearer ${process.env.DASHBOARD_AUTH_SECRET}`);
+  }
+
+  const response = await fetch(url, {
     ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
+    headers,
+    ...(isBrowser ? { credentials: "include" as const } : {}),
   });
 
   if (!response.ok) {
@@ -53,7 +69,29 @@ async function fetcher<T>(
   return response.json() as Promise<T>;
 }
 
+async function authRequest(path: string, body?: unknown): Promise<{ message: string }> {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+
+  if (!response.ok) {
+    const error = (await response
+      .json()
+      .catch(() => ({ message: "Authentication failed" }))) as { message?: string };
+    throw new Error(error.message || `Auth error: ${response.status}`);
+  }
+
+  return response.json() as Promise<{ message: string }>;
+}
+
 export const apiClient = {
+  login: (secret: string) => authRequest("/api/auth/login", { secret }),
+
+  logout: () => authRequest("/api/auth/logout"),
+
   getOverview: () => fetcher<DashboardOverview>("/dashboard/overview"),
 
   getTransactions: (params: TransactionListParams = {}) =>

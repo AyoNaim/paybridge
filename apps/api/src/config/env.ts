@@ -9,6 +9,7 @@ const envSchema = z.object({
     PAYSTACK_SECRET_KEY: z.string().min(1),
     FLUTTERWAVE_SECRET_KEY: z.string().min(1),
     FLUTTERWAVE_WEBHOOK_SECRET: z.string().optional(),
+    DASHBOARD_AUTH_SECRET: z.string().min(8),
 });
 
 export const env = envSchema.parse(process.env);
