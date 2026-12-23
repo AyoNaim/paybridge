@@ -41,7 +41,7 @@ async function fetcher<T>(
 ): Promise<T> {
   const isBrowser = typeof window !== "undefined";
   const url = isBrowser
-    ? `/api/proxy${endpoint}`
+    ? `/api/${endpoint}`
     : `${SERVER_API_BASE}${endpoint}`;
 
   const headers = new Headers(options.headers);
@@ -92,7 +92,7 @@ export const apiClient = {
 
   logout: () => authRequest("/api/auth/logout"),
 
-  getOverview: () => fetcher<DashboardOverview>("/dashboard/overview"),
+  getOverview: () => fetcher<DashboardOverview>("/api/proxy/dashboard/overview"),
 
   getTransactions: (params: TransactionListParams = {}) =>
     fetcher<PaginatedResponse<TransactionRecord>>(
