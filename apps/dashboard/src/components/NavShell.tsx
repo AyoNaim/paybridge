@@ -1,6 +1,7 @@
+
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -19,11 +20,11 @@ const NAV_ITEMS: NavItem[] = [
     label: "Overview",
     match: (pathname) => pathname === "/",
     icon: (
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="2" y="2" width="5" height="5" rx="1" />
-        <rect x="9" y="2" width="5" height="5" rx="1" />
-        <rect x="2" y="9" width="5" height="5" rx="1" />
-        <rect x="9" y="9" width="5" height="5" rx="1" />
+      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="2.5" y="2.5" width="6" height="6" rx="1" />
+        <rect x="11.5" y="2.5" width="6" height="6" rx="1" />
+        <rect x="2.5" y="11.5" width="6" height="6" rx="1" />
+        <rect x="11.5" y="11.5" width="6" height="6" rx="1" />
       </svg>
     ),
   },
@@ -33,9 +34,9 @@ const NAV_ITEMS: NavItem[] = [
     match: (pathname) =>
       pathname === "/transactions" || pathname.startsWith("/transactions/"),
     icon: (
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M2.5 5.5h11M11 3l2.5 2.5L11 8" />
-        <path d="M13.5 10.5h-11M5 8l-2.5 2.5L5 13" />
+      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M3 6.5h13M12 2.5l4 4-4 4" />
+        <path d="M17 13.5H4M8 9.5l-4 4 4 4" />
       </svg>
     ),
   },
@@ -45,11 +46,11 @@ const NAV_ITEMS: NavItem[] = [
     match: (pathname) =>
       pathname === "/webhooks" || pathname.startsWith("/webhooks/"),
     icon: (
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="4" cy="11.5" r="2" />
-        <circle cx="12" cy="11.5" r="2" />
-        <circle cx="8" cy="4.5" r="2" />
-        <path d="M7 6.2 5 9.8M9 6.2l2 3.6M6 11.5h4" />
+      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="5" cy="14" r="2.5" />
+        <circle cx="15" cy="14" r="2.5" />
+        <circle cx="10" cy="4" r="2.5" />
+        <path d="m8.8 6.2-2.5 5.5M11.2 6.2l2.5 5.5M7.5 14h5" />
       </svg>
     ),
   },
@@ -59,12 +60,40 @@ const NAV_ITEMS: NavItem[] = [
     match: (pathname) =>
       pathname === "/providers" || pathname.startsWith("/providers/"),
     icon: (
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M6 2.5v3M10 2.5v3M4 5.5h8v2.5a4 4 0 0 1-8 0V5.5ZM8 12v2" />
+      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M7 2.5v3M13 2.5v3M4.5 5.5h11v3a5.5 5.5 0 0 1-11 0v-3ZM10 14v3.5" />
       </svg>
     ),
   },
 ];
+
+function BrandMark() {
+  return (
+    <span className="brand-mark" aria-hidden="true">
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M3 10h13M11 5l5 5-5 5" />
+      </svg>
+    </span>
+  );
+}
+
+function LogoutIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path d="M8 3H4.5A1.5 1.5 0 0 0 3 4.5v11A1.5 1.5 0 0 0 4.5 17H8" />
+      <path d="m12 6 4 4-4 4M16 10H7" />
+    </svg>
+  );
+}
 
 export interface NavShellProps {
   children: ReactNode;
@@ -73,15 +102,39 @@ export interface NavShellProps {
 export function NavShell({ children }: NavShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [mobileOpen]);
 
   if (pathname === "/login") {
     return <main>{children}</main>;
   }
 
   const handleLogout = async () => {
+    if (signingOut) return;
+
     setSigningOut(true);
+
     try {
       await apiClient.logout();
     } finally {
@@ -92,84 +145,111 @@ export function NavShell({ children }: NavShellProps) {
 
   return (
     <div className="app-shell">
-      <div className="mobile-topbar">
-        <Link href="/" className="brand-name" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-          <span className="brand-mark" aria-hidden="true">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2.5 8h11M9.5 4l4 4-4 4" />
-            </svg>
-          </span>
-          PayBridge
-        </Link>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          aria-expanded={mobileOpen}
-          aria-label="Toggle navigation"
-          onClick={() => setMobileOpen((prev) => !prev)}
+      <header className="mobile-topbar">
+        <Link
+          href="/"
+          className="mobile-brand"
+          aria-label="PayBridge home"
         >
-          {mobileOpen ? "Close" : "Menu"}
-        </button>
-      </div>
-
-      <aside className={`sidebar${mobileOpen ? " open" : ""}`} aria-label="Main navigation">
-        <div className="sidebar-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2.5 8h11M9.5 4l4 4-4 4" />
-            </svg>
-          </span>
+          <BrandMark />
           <span className="brand-name">PayBridge</span>
           <span className="brand-tag">dev</span>
-        </div>
+        </Link>
 
-        <nav className="sidebar-nav">
-          <div className="nav-section-label">Console</div>
-          {NAV_ITEMS.map((item) => {
-            const active = item.match(pathname);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`nav-link${active ? " active" : ""}`}
-                aria-current={active ? "page" : undefined}
-                onClick={() => setMobileOpen(false)}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+        <button
+          type="button"
+          className={`mobile-menu-button${mobileOpen ? " is-open" : ""}`}
+          aria-expanded={mobileOpen}
+          aria-controls="paybridge-sidebar"
+          aria-label={mobileOpen ? "Close navigation" : "Open navigation"}
+          onClick={() => setMobileOpen((previous) => !previous)}
+        >
+          {mobileOpen ? (
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="m5 5 10 10M15 5 5 15" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path d="M3 5.5h14M3 10h14M3 14.5h14" />
+            </svg>
+          )}
+        </button>
+      </header>
+
+      {mobileOpen && (
+        <button
+          type="button"
+          className="sidebar-overlay"
+          aria-label="Close navigation"
+          onClick={() => setMobileOpen(false)}
+        />
+      )}
+
+      <aside
+        id="paybridge-sidebar"
+        className={`sidebar${mobileOpen ? " open" : ""}`}
+        aria-label="Main navigation"
+      >
+        <Link href="/" className="sidebar-brand" aria-label="PayBridge home">
+          <BrandMark />
+          <span className="brand-name">PayBridge</span>
+          <span className="brand-tag">dev</span>
+        </Link>
+
+        <div className="sidebar-divider" />
+
+        <nav className="sidebar-nav" aria-label="Console">
+          <div className="nav-section-label">
+            <span>Workspace</span>
+            <span className="nav-section-index">01</span>
+          </div>
+
+          <div className="nav-items">
+            {NAV_ITEMS.map((item) => {
+              const active = item.match(pathname);
+
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`nav-link${active ? " active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <span className="nav-link-icon">{item.icon}</span>
+                  <span className="nav-link-label">{item.label}</span>
+                  {active && (
+                    <span className="nav-link-indicator" aria-hidden="true" />
+                  )}
+                </Link>
+              );
+            })}
+          </div>
         </nav>
 
-        <div className="sidebar-footer">
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ width: "100%", justifyContent: "flex-start" }}
-            disabled={signingOut}
-            onClick={() => void handleLogout()}
-          >
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6M10.5 11.5 14 8l-3.5-3.5M14 8H6" />
-            </svg>
-            {signingOut ? "Signing out…" : "Sign out"}
-          </button>
+        <div className="sidebar-bottom">
+          <div className="sidebar-environment">
+            <span className="environment-indicator" aria-hidden="true" />
+            <span className="environment-label">Developer console</span>
+            <span className="environment-tag">DEV</span>
+          </div>
+
+          <div className="sidebar-footer">
+            <button
+              type="button"
+              className="sidebar-logout"
+              disabled={signingOut}
+              onClick={() => void handleLogout()}
+            >
+              <span className="logout-icon">
+                <LogoutIcon />
+              </span>
+              <span>{signingOut ? "Signing out..." : "Sign out"}</span>
+              <span className="logout-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
         </div>
       </aside>
-
-      {mobileOpen ? (
-        <div
-          aria-hidden="true"
-          onClick={() => setMobileOpen(false)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(17, 19, 24, 0.24)",
-            zIndex: 20,
-          }}
-        />
-      ) : null}
 
       <main className="app-main">
         <div className="page-container">{children}</div>

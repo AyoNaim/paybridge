@@ -1,26 +1,67 @@
-import type { Metadata } from "next";
+
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 
 import { NavShell } from "@/components/NavShell";
 import "./globals.css";
 
-const inter = Inter({
+const geist = Geist({
   subsets: ["latin"],
   variable: "--font-inter",
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const geistMono = Geist_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "PayBridge Console",
+  applicationName: "PayBridge",
+
+  title: {
+    default: "PayBridge | Developer Console",
+    template: "%s | PayBridge",
+  },
+
   description:
-    "Developer dashboard for inspecting transactions, verifying payments, and debugging webhooks across Paystack and Flutterwave.",
+    "Your payment infrastructure, in one place. Inspect transactions, monitor webhooks, and manage Paystack and Flutterwave integrations.",
+
+  keywords: [
+    "PayBridge",
+    "payment infrastructure",
+    "Paystack",
+    "Flutterwave",
+    "payment API",
+    "developer console",
+    "transaction monitoring",
+    "webhook debugging",
+  ],
+
+  robots: {
+    index: false,
+    follow: false,
+    googleBot: {
+      index: false,
+      follow: false,
+    },
+  },
+
+  referrer: "strict-origin-when-cross-origin",
+
+  formatDetection: {
+    telephone: false,
+    email: false,
+    address: false,
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  colorScheme: "light",
 };
 
 export interface RootLayoutProps {
@@ -29,7 +70,10 @@ export interface RootLayoutProps {
 
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
+    <html
+      lang="en"
+      className={`${geist.variable} ${geistMono.variable}`}
+    >
       <body>
         <NavShell>{children}</NavShell>
       </body>

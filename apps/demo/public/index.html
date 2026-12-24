@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PayBridge Demo Merchant</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+    label { display: block; margin-top: 12px; }
+    input, select { width: 100%; padding: 8px; box-sizing: border-box; }
+    button { margin-top: 16px; padding: 10px 16px; cursor: pointer; }
+    pre { background: #f4f4f4; padding: 12px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h1>PayBridge Demo Merchant</h1>
+  <p>Minimal test interface for PayBridge payment initialisation.</p>
+
+  <label>Provider</label>
+  <select id="provider">
+    <option value="paystack">Paystack</option>
+    <option value="flutterwave">Flutterwave</option>
+  </select>
+
+  <label>Amount (minor units)</label>
+  <input id="amount" type="number" value="50000" />
+
+  <label>Currency</label>
+  <input id="currency" type="text" value="NGN" />
+
+  <label>Customer email</label>
+  <input id="email" type="email" value="buyer@example.com" />
+
+  <button id="initBtn">Initialise Payment</button>
+
+  <h2>Response</h2>
+  <pre id="output">No response yet.</pre>
+
+  <h2>Verify Transaction</h2>
+
+  <label>Provider</label>
+  <select id="verifyProvider">
+    <option value="paystack">Paystack</option>
+    <option value="flutterwave">Flutterwave</option>
+  </select>
+
+  <label>Transaction reference</label>
+  <input id="verifyRef" type="text" placeholder="e.g. demo-1234567890" />
+
+  <button id="verifyBtn">Verify</button>
+
+  <h2>Verify Response</h2>
+  <pre id="verifyOutput">No verification yet.</pre>
+
+  <script>
+    document.getElementById('initBtn').addEventListener('click', async () => {
+      const out = document.getElementById('output');
+      out.textContent = 'Loading...';
+      try {
+        const res = await fetch('/payments/initialise', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: document.getElementById('provider').value,
+            reference: 'demo-' + Date.now(),
+            amountMinor: Number(document.getElementById('amount').value),
+            currency: document.getElementById('currency').value,
+            customerEmail: document.getElementById('email').value,
+          }),
+        });
+        const data = await res.json();
+        out.textContent = JSON.stringify(data, null, 2);
+        if (data && data.reference) {
+          document.getElementById('verifyRef').value = data.reference;
+          document.getElementById('verifyProvider').value = data.provider;
+        }
+      } catch (err) {
+        out.textContent = 'Error: ' + err.message;
+      }
+    });
+
+    document.getElementById('verifyBtn').addEventListener('click', async () => {
+      const out = document.getElementById('verifyOutput');
+      out.textContent = 'Loading...';
+      try {
+        const provider = document.getElementById('verifyProvider').value;
+        const reference = document.getElementById('verifyRef').value.trim();
+        const res = await fetch('/payments/transaction/' + encodeURIComponent(reference) + '?provider=' + encodeURIComponent(provider));
+        const data = await res.json();
+        out.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        out.textContent = 'Error: ' + err.message;
+      }
+    });
+  </script>
+</body>
+</html>

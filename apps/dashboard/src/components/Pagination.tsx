@@ -1,3 +1,4 @@
+
 "use client";
 
 import type { PaginationMeta } from "@/lib/types";
@@ -17,21 +18,24 @@ export function Pagination({
 
   const start = total === 0 ? 0 : (page - 1) * limit + 1;
   const end = Math.min(page * limit, total);
+
   const canPrev = page > 1 && !disabled;
   const canNext = page < totalPages && !disabled;
 
   return (
-    <div className="pagination" role="navigation" aria-label="Pagination">
-      <span>
+    <nav className="pagination" aria-label="Pagination">
+      <p className="pagination-summary" aria-live="polite">
         {total === 0 ? (
           "No results"
         ) : (
           <>
-            Showing <strong className="mono">{start}–{end}</strong> of{" "}
+            Showing{" "}
+            <strong className="mono">{start}–{end}</strong>
+            {" "}of{" "}
             <strong className="mono">{total}</strong>
           </>
         )}
-      </span>
+      </p>
 
       <div className="pagination-controls">
         <button
@@ -39,21 +43,30 @@ export function Pagination({
           className="btn btn-secondary btn-sm"
           disabled={!canPrev}
           onClick={() => onPageChange(page - 1)}
+          aria-label="Go to previous page"
         >
-          Previous
+          <span aria-hidden="true">←</span>
+          <span>Previous</span>
         </button>
-        <span className="pagination-page">
-          {page} / {totalPages}
+
+        <span
+          className="pagination-page mono"
+          aria-label={`Page ${page} of ${totalPages}`}
+        >
+          {totalPages > 0 ? `${page} / ${totalPages}` : "0 / 0"}
         </span>
+
         <button
           type="button"
           className="btn btn-secondary btn-sm"
           disabled={!canNext}
           onClick={() => onPageChange(page + 1)}
+          aria-label="Go to next page"
         >
-          Next
+          <span>Next</span>
+          <span aria-hidden="true">→</span>
         </button>
       </div>
-    </div>
+    </nav>
   );
 }
