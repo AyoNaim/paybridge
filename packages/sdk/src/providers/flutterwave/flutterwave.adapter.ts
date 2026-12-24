@@ -192,10 +192,17 @@ export class FlutterwaveAdapter implements PaymentProviderAdapter {
 
             if (!response.ok) {
                 const errorResult = flutterwaveErrorSchema.safeParse(data);
-                const message = errorResult.success ? (errorResult.data as any).message : "Flutterwave request failed";
+                const message = errorResult.success
+                    ? ((errorResult.data as any).message ?? "Flutterwave request failed")
+                    : "Flutterwave request failed";
+
+                const lowerMessage = typeof message === "string" ? message.toLowerCase() : "";
+                const isNotFound =
+                    response.status === 404 ||
+                    lowerMessage.includes("no transaction was found");
 
                 throw new PayBridgeError({
-                    code: "PROVIDER_API_ERROR",
+                    code: isNotFound ? "TRANSACTION_NOT_FOUND" : "PROVIDER_API_ERROR",
                     message,
                     provider: "flutterwave",
                     httpStatus: response.status,

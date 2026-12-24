@@ -16,6 +16,7 @@ model ProviderConfig {
   provider          String   @unique
   secretKey         String
   webhookSecretHash String?
+  webhookToken      String?  @unique
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt

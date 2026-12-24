@@ -1,17 +1,44 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PayBridge Demo Merchant</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; }
-    label { display: block; margin-top: 12px; }
-    input, select { width: 100%; padding: 8px; box-sizing: border-box; }
-    button { margin-top: 16px; padding: 10px 16px; cursor: pointer; }
-    pre { background: #f4f4f4; padding: 12px; overflow: auto; }
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 640px;
+      margin: 40px auto;
+      padding: 0 16px;
+    }
+
+    label {
+      display: block;
+      margin-top: 12px;
+    }
+
+    input,
+    select {
+      width: 100%;
+      padding: 8px;
+      box-sizing: border-box;
+    }
+
+    button {
+      margin-top: 16px;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+
+    pre {
+      background: #f4f4f4;
+      padding: 12px;
+      overflow: auto;
+    }
   </style>
 </head>
+
 <body>
   <h1>PayBridge Demo Merchant</h1>
   <p>Minimal test interface for PayBridge payment initialisation.</p>
@@ -66,6 +93,7 @@
             amountMinor: Number(document.getElementById('amount').value),
             currency: document.getElementById('currency').value,
             customerEmail: document.getElementById('email').value,
+            callbackUrl: "http://localhost:3001/success",
           }),
         });
         const data = await res.json();
@@ -94,4 +122,5 @@
     });
   </script>
 </body>
+
 </html>
