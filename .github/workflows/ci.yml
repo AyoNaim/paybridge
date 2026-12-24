@@ -52,7 +52,8 @@ jobs:
 
       - name: Run API integration tests
         env:
-          DATABASE_URL: postgresql://paybridge:paybridge@localhost:5432/paybridge
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
         run: |
           npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
           npm run test:integration
