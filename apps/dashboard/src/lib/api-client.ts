@@ -92,7 +92,7 @@ export const apiClient = {
 
   logout: () => authRequest("/api/auth/logout"),
 
-  getOverview: () => fetcher<DashboardOverview>("/api/proxy/dashboard/overview"),
+  getOverview: () => fetcher<DashboardOverview>("/proxy/dashboard/overview"),
 
   getTransactions: (params: TransactionListParams = {}) =>
     fetcher<PaginatedResponse<TransactionRecord>>(

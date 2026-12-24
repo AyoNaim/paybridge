@@ -115,3 +115,8 @@ export async function startServer() {
         process.exit(1);
     }
 }
+
+startServer().catch((err) => {
+    console.error("Failed to start PayBridge API:", err);
+    process.exit(1);
+});
