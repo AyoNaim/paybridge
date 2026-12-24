@@ -96,35 +96,35 @@ export const apiClient = {
 
   getTransactions: (params: TransactionListParams = {}) =>
     fetcher<PaginatedResponse<TransactionRecord>>(
-      `/dashboard/transactions${buildQuery({ ...params })}`,
+      `/proxy/dashboard/transactions${buildQuery({ ...params })}`,
     ),
 
   getTransactionByReference: (reference: string) =>
     fetcher<TransactionRecord>(
-      `/dashboard/transactions/${encodeURIComponent(reference)}`,
+      `/proxy/dashboard/transactions/${encodeURIComponent(reference)}`,
     ),
 
   getWebhooks: (params: WebhookListParams = {}) =>
     fetcher<PaginatedResponse<WebhookEventRecord>>(
-      `/dashboard/webhooks${buildQuery({ ...params })}`,
+      `/proxy/dashboard/webhooks${buildQuery({ ...params })}`,
     ),
 
   getWebhookById: (id: string) =>
     fetcher<WebhookEventRecord>(
-      `/dashboard/webhooks/${encodeURIComponent(id)}`,
+      `/proxy/dashboard/webhooks/${encodeURIComponent(id)}`,
     ),
 
   replayWebhook: (id: string) =>
     fetcher<ReplayWebhookResponse>(
-      `/dashboard/webhooks/${encodeURIComponent(id)}/replay`,
+      `/proxy/dashboard/webhooks/${encodeURIComponent(id)}/replay`,
       { method: "POST" },
     ),
 
-  getProviders: () => fetcher<ProviderConfigRecord[]>("/dashboard/providers"),
+  getProviders: () => fetcher<ProviderConfigRecord[]>("/proxy/dashboard/providers"),
 
   updateProviderStatus: (provider: string, isActive: boolean) =>
     fetcher<ProviderConfigRecord>(
-      `/dashboard/providers/${encodeURIComponent(provider)}`,
+      `/proxy/dashboard/providers/${encodeURIComponent(provider)}`,
       {
         method: "PATCH",
         body: JSON.stringify({ isActive }),
