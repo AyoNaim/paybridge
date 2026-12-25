@@ -12,6 +12,8 @@ const envSchema = z.object({
     PAYSTACK_SECRET_KEY: z.string().min(1),
     FLUTTERWAVE_SECRET_KEY: z.string().min(1),
     FLUTTERWAVE_WEBHOOK_SECRET: z.string().optional(),
+    BETTER_AUTH_SECRET: z.string().min(32),
+    BETTER_AUTH_URL: z.string().url(),
     DASHBOARD_AUTH_SECRET: z.string().min(8),
 });
 

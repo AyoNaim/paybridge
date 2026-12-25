@@ -11,19 +11,26 @@ import { paymentRoutes } from "./routes/payments.routes.js";
 import { webhooksRoutes } from "./routes/webhooks.routes.js";
 import { dashboardRoutes } from "./routes/dashboard.routes.js";
 import { webhookWorker } from "./worker/webhook.worker.js";
+import { authRoutes } from "./routes/auth.routes.js";
 
 function secretsMatch(provided: string, expected: string): boolean {
     const providedHash = createHash("sha256").update(provided).digest();
     const expectedHash = createHash("sha256").update(expected).digest();
     return timingSafeEqual(providedHash, expectedHash);
 }
+
 function isPublicPath(url: string): boolean {
     const path = url.split("?")[0] ?? "";
+
     return (
         path === "/health" ||
         path.startsWith("/health/") ||
+
         path === "/webhooks" ||
-        path.startsWith("/webhooks/")
+        path.startsWith("/webhooks/") ||
+
+        path === "/api/auth" ||
+        path.startsWith("/api/auth/")
     );
 }
 
@@ -80,7 +87,7 @@ export async function createServer() {
     await fastify.register(paymentRoutes, { prefix: "/payments" });
     await fastify.register(webhooksRoutes, { prefix: "/webhooks" });
     await fastify.register(dashboardRoutes, { prefix: "/dashboard" });
-
+    await fastify.register(authRoutes);
     return fastify;
 }
 

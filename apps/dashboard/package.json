@@ -11,6 +11,7 @@
     "clean": "rm -rf .next out"
   },
   "dependencies": {
+    "better-auth": "^1.7.32",
     "next": "^15.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
