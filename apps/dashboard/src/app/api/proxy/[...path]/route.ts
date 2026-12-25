@@ -1,25 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import {
-  SESSION_COOKIE_NAME,
-  getDashboardAuthSecret,
-  getServerApiBaseUrl,
-  verifySessionToken,
-} from "@/lib/session";
+import { getServerApiBaseUrl } from "@/lib/session";
 
 async function proxyRequest(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
 ) {
-  const sessionCookie = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (!verifySessionToken(sessionCookie)) {
-    return NextResponse.json(
-      { message: "Authentication required" },
-      { status: 401 },
-    );
-  }
-
   const { path } = await context.params;
+
+  // Only allow dashboard API endpoints through this proxy.
   if (!path.length || path[0] !== "dashboard") {
     return NextResponse.json(
       { message: "Forbidden proxy path" },
@@ -30,37 +19,57 @@ async function proxyRequest(
   const targetPath = path.map(encodeURIComponent).join("/");
   const targetUrl = `${getServerApiBaseUrl()}/${targetPath}${request.nextUrl.search}`;
 
+  // Forward the original session cookie to Fastify.
   const headers = new Headers();
-  headers.set("Authorization", `Bearer ${getDashboardAuthSecret()}`);
+
+  const cookie = request.headers.get("cookie");
+  if (cookie) {
+    headers.set("cookie", cookie);
+  }
 
   const contentType = request.headers.get("content-type");
   if (contentType) {
-    headers.set("Content-Type", contentType);
+    headers.set("content-type", contentType);
   }
 
-  const init: RequestInit = {
-    method: request.method,
-    headers,
-    cache: "no-store",
-  };
+  const accept = request.headers.get("accept");
+  if (accept) {
+    headers.set("accept", accept);
+  }
 
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    const bodyText = await request.text();
-    if (bodyText.length > 0) {
-      init.body = bodyText;
+  try {
+    const init: RequestInit = {
+      method: request.method,
+      headers,
+      cache: "no-store",
+      redirect: "manual",
+    };
+
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      init.body = await request.arrayBuffer();
     }
+
+    const upstream = await fetch(targetUrl, init);
+
+    const responseHeaders = new Headers();
+
+    const responseContentType = upstream.headers.get("content-type");
+    if (responseContentType) {
+      responseHeaders.set("content-type", responseContentType);
+    }
+
+    return new NextResponse(await upstream.arrayBuffer(), {
+      status: upstream.status,
+      headers: responseHeaders,
+    });
+  } catch (error) {
+    console.error("Dashboard API proxy error:", error);
+
+    return NextResponse.json(
+      { message: "Dashboard API unavailable" },
+      { status: 502 },
+    );
   }
-
-  const upstream = await fetch(targetUrl, init);
-  const responseBody = await upstream.text();
-
-  return new NextResponse(responseBody, {
-    status: upstream.status,
-    headers: {
-      "Content-Type":
-        upstream.headers.get("content-type") ?? "application/json",
-    },
-  });
 }
 
 export const GET = proxyRequest;

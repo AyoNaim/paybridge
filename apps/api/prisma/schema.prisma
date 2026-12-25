@@ -3,39 +3,39 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
 }
 
-
 model User {
-  id            String    @id
+  id            String   @id
   name          String
-  email         String
-  emailVerified Boolean   @default(false)
+  email         String   @unique
+  emailVerified Boolean  @default(false)
   image         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  sessions      Session[]
-  accounts      Account[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  @@unique([email])
+  sessions Session[]
+  accounts Account[]
+  projects Project[]
+
   @@map("user")
 }
 
 model Session {
   id        String   @id
   expiresAt DateTime
-  token     String
+  token     String   @unique
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   ipAddress String?
   userAgent String?
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([token])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@index([userId])
   @@map("session")
 }
@@ -73,85 +73,234 @@ model Verification {
 }
 
 /**
- * Stores credentials for payment providers (Paystack, Flutterwave).
+ * A workspace-like container owned by one authenticated user.
+ * All payment and webhook resources belong to a project.
+ */
+model Project {
+  id          String    @id @default(uuid())
+  name        String
+  description String?
+  isActive    Boolean   @default(true)
+  archivedAt  DateTime?
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  providerConfigs  ProviderConfig[]
+  transactions     Transaction[]
+  webhookEndpoints WebhookEndpoint[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([userId, createdAt])
+}
+
+/**
+ * Provider credentials and incoming webhook configuration.
+ * One project can have one configuration per provider.
  */
 model ProviderConfig {
-  id                String   @id @default(uuid())
-  provider          String   @unique
+  id        String  @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  provider          String
   secretKey         String
   webhookSecretHash String?
-  webhookToken      String?  @unique
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  webhookToken      String  @unique
+  isActive          Boolean @default(true)
+
+  transactions  Transaction[]
+  webhookEvents WebhookEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([projectId, provider])
+  @@index([projectId])
 }
 
 /**
- * Stores the state of every payment transaction initiated via PayBridge.
+ * Every payment initiated through a project.
  */
 model Transaction {
-  id                    String   @id @default(uuid())
-  reference             String   @unique
-  provider              String
-  providerTransactionId String?
-  
-  amountMinor           Int
-  currency              String
-  status                String
-  
-  customerEmail         String
-  customerName          String?
-  
-  metadata              Json?
-  
-  paidAt                DateTime?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id        String  @id @default(uuid())
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
 
-  refunds               Refund[]
+  provider         String
+  providerConfigId String
+  providerConfig   ProviderConfig @relation(fields: [providerConfigId], references: [id], onDelete: Restrict)
+
+  reference             String
+  providerTransactionId String?
+
+  amountMinor Int
+  currency    String
+  status      String
+
+  customerEmail String
+  customerName  String?
+
+  metadata Json?
+
+  paidAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  refunds       Refund[]
+  webhookEvents WebhookEvent[]
+
+  @@unique([projectId, reference])
+  @@index([projectId, createdAt])
+  @@index([projectId, status])
+  @@index([providerConfigId])
+  @@index([provider, providerTransactionId])
 }
 
 /**
- * Tracks refunds related to transactions.
+ * Refunds associated with a transaction.
  */
 model Refund {
-  id                String   @id @default(uuid())
-  providerRefundId  String   @unique
-  amountMinor       Int
-  status            String
-  reason            String?
-  
-  transactionId     String
-  transaction       Transaction @relation(fields: [transactionId], references: [id])
-  
-  createdAt         DateTime @default(now())
+  id               String  @id @default(uuid())
+  providerRefundId String  @unique
+  amountMinor      Int
+  status           String
+  reason           String?
+
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([transactionId])
 }
 
 /**
- * Records incoming webhook events for reliable background processing.
+ * Incoming events received from Paystack or Flutterwave.
+ * These are provider-to-PayBridge events, not customer destinations.
  */
 model WebhookEvent {
-  id           String   @id @default(uuid())
-  provider     String
-  payload      Json
-  dedupKey     String   @unique
-  status       String   @default("pending")
-  
-  attempts     WebhookAttempt[]
-  
-  createdAt    DateTime @default(now())
+  id String @id @default(uuid())
+
+  providerConfigId String
+  providerConfig   ProviderConfig @relation(fields: [providerConfigId], references: [id], onDelete: Restrict)
+
+  transactionId String?
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  eventType         String
+  payload           Json
+  normalizedPayload Json?
+  dedupKey          String
+  status            String @default("pending")
+
+  attempts   WebhookAttempt[]
+  deliveries WebhookDelivery[]
+
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([providerConfigId, dedupKey])
+  @@index([providerConfigId, status])
+  @@index([transactionId])
+  @@index([createdAt])
 }
 
 /**
- * Tracks individual processing attempts for a specific webhook event.
+ * Attempts to process an incoming provider webhook event.
  */
 model WebhookAttempt {
-  id             String   @id @default(uuid())
+  id String @id @default(uuid())
+
   webhookEventId String
-  webhookEvent   WebhookEvent @relation(fields: [webhookEventId], references: [id])
-  
+  webhookEvent   WebhookEvent @relation(fields: [webhookEventId], references: [id], onDelete: Cascade)
+
+  attemptNumber  Int
   responseStatus Int?
   error          String?
-  
   createdAt      DateTime @default(now())
+
+  @@unique([webhookEventId, attemptNumber])
+  @@index([webhookEventId])
+}
+
+/**
+ * Customer-owned destination URLs.
+ * PayBridge sends normalized payment events to these endpoints.
+ */
+model WebhookEndpoint {
+  id String @id @default(uuid())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  name          String?
+  url           String
+  signingSecret String
+  events        String[] @default([])
+  isActive      Boolean  @default(true)
+
+  deliveries WebhookDelivery[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([projectId, isActive])
+}
+
+/**
+ * One delivery represents sending one normalized event
+ * to one customer webhook endpoint.
+ */
+model WebhookDelivery {
+  id String @id @default(uuid())
+
+  webhookEventId String
+  webhookEvent   WebhookEvent @relation(fields: [webhookEventId], references: [id], onDelete: Restrict)
+
+  webhookEndpointId String
+  webhookEndpoint   WebhookEndpoint @relation(fields: [webhookEndpointId], references: [id], onDelete: Restrict)
+
+  status             String    @default("pending")
+  attemptCount       Int       @default(0)
+  nextAttemptAt      DateTime?
+  deliveredAt        DateTime?
+  lastResponseStatus Int?
+  lastError          String?
+
+  attempts WebhookDeliveryAttempt[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([webhookEventId, webhookEndpointId])
+  @@index([status, nextAttemptAt])
+  @@index([webhookEndpointId, createdAt])
+}
+
+/**
+ * Individual HTTP delivery attempts to customer endpoints.
+ */
+model WebhookDeliveryAttempt {
+  id String @id @default(uuid())
+
+  webhookDeliveryId String
+  webhookDelivery   WebhookDelivery @relation(fields: [webhookDeliveryId], references: [id], onDelete: Cascade)
+
+  attemptNumber  Int
+  responseStatus Int?
+  responseBody   String?
+  error          String?
+  durationMs     Int?
+
+  createdAt DateTime @default(now())
+
+  @@unique([webhookDeliveryId, attemptNumber])
+  @@index([webhookDeliveryId])
 }

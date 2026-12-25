@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "./db.js";
+import { findProviderConfigByProvider } from "./provider-config.repo.js";
 
 import type {
     InitialisePaymentInput,
@@ -7,14 +8,20 @@ import type {
     RefundResult,
 } from "@paybridge/sdk";
 
-/**
- * Records a new transaction in the database.
- */
+async function resolveProviderConfig(provider: string) {
+    const pc = await findProviderConfigByProvider(provider);
+    if (!pc) throw new Error(`No active provider config for ${provider}`);
+    return pc;
+}
+
 async function create(data: InitialisePaymentInput) {
+    const pc = await resolveProviderConfig(data.provider);
     return prisma.transaction.create({
         data: {
-            reference: data.reference,
+            projectId: pc.projectId,
             provider: data.provider,
+            providerConfigId: pc.id,
+            reference: data.reference,
             amountMinor: data.amountMinor,
             currency: data.currency,
             customerEmail: data.customerEmail,
@@ -27,26 +34,22 @@ async function create(data: InitialisePaymentInput) {
     });
 }
 
-/**
- * Finds a transaction by its unique reference.
- */
 async function findByReference(reference: string) {
-    return prisma.transaction.findUnique({
+    return prisma.transaction.findFirst({
         where: { reference },
         include: { refunds: true },
     });
 }
 
-/**
- * Updates a transaction's status and provider transaction ID.
- */
 async function updateStatus(
     reference: string,
     status: TransactionStatus,
     providerTransactionId?: string,
 ) {
+    const tx = await prisma.transaction.findFirst({ where: { reference } });
+    if (!tx) throw new Error(`Transaction with reference ${reference} not found`);
     return prisma.transaction.update({
-        where: { reference },
+        where: { id: tx.id },
         data: {
             status,
             ...(providerTransactionId !== undefined && {
@@ -59,9 +62,6 @@ async function updateStatus(
     });
 }
 
-/**
- * Records a refund against an existing transaction.
- */
 async function createRefund(
     data: Pick<
         RefundResult,
@@ -71,10 +71,8 @@ async function createRefund(
         reason?: string | undefined;
     },
 ) {
-    const transaction = await prisma.transaction.findUnique({
-        where: {
-            reference: data.transactionReference,
-        },
+    const transaction = await prisma.transaction.findFirst({
+        where: { reference: data.transactionReference },
     });
 
     if (!transaction) {

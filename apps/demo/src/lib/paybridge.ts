@@ -8,7 +8,7 @@ import { env } from "./env.js";
 export const paybridge = new PayBridgeClient({
   providers: {
     paystack: {
-      secretKey: env.PAYSTACK_SECRET_KEY,
+      secretKey: env.PAYSTACK_SECRET_KEY || "sk_test_d2ecae2c6770cdace36afde8be3390b38af0a1e4",
     },
     flutterwave: {
       secretKey: env.FLUTTERWAVE_SECRET_KEY,

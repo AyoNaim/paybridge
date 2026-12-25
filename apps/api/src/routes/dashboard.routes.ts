@@ -152,7 +152,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
     fastify.get<{ Params: { reference: string } }>(
         "/transactions/:reference",
         async (request, reply) => {
-            const transaction = await prisma.transaction.findUnique({
+            const transaction = await prisma.transaction.findFirst({
                 where: { reference: request.params.reference },
                 include: { refunds: { orderBy: { createdAt: "desc" } } },
             });
@@ -182,7 +182,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
 
         const where: Prisma.WebhookEventWhereInput = {};
         if (provider !== undefined) {
-            where.provider = provider;
+            where.providerConfig = { provider };
         }
         if (status !== undefined) {
             where.status = status;
@@ -281,7 +281,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 });
             }
 
-            const existing = await prisma.providerConfig.findUnique({
+            const existing = await prisma.providerConfig.findFirst({
                 where: { provider: request.params.provider },
                 select: { id: true },
             });
@@ -293,7 +293,7 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
             }
 
             const updated = await prisma.providerConfig.update({
-                where: { provider: request.params.provider },
+                where: { id: existing.id },
                 data: { isActive: parsed.data.isActive },
                 select: {
                     id: true,

@@ -32,6 +32,7 @@ export class ReplayService {
             await prisma.webhookAttempt.create({
                 data: {
                     webhookEventId: eventId,
+                    attemptNumber: 1,
                     responseStatus: 200,
                 },
             });
@@ -46,6 +47,7 @@ export class ReplayService {
             await prisma.webhookAttempt.create({
                 data: {
                     webhookEventId: eventId,
+                    attemptNumber: 2,
                     responseStatus: 500,
                     error: error.message || String(error),
                 },

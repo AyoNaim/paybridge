@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { InitialisePaymentInput } from "@paybridge/sdk";
 import { PayBridgeError, isPayBridgeError } from "@paybridge/sdk";
-import { paybridge } from "../lib/paybridge.js";
+import { env } from "../lib/env.js";
 
 function httpStatusForError(error: PayBridgeError): number {
   switch (error.code) {
@@ -26,27 +26,28 @@ function httpStatusForError(error: PayBridgeError): number {
 }
 
 /**
- * Minimal payment orchestration routes for the demo merchant app.
+ * Demo payment routes — proxy to the PayBridge API so transactions are persisted.
  */
 export const paymentRoutes: FastifyPluginAsync = async (fastify) => {
-  // Initialise a payment via PayBridge SDK
+  // Initialise a payment via PayBridge API
   fastify.post<{ Body: InitialisePaymentInput }>("/payments/initialise", async (request, reply) => {
     try {
-      const result = await paybridge.initialisePayment(request.body);
-      return result;
+      const res = await fetch(`${env.PAYBRIDGE_API_URL}/payments/initialise`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${env.PAYBRIDGE_API_TOKEN}`,
+        },
+        body: JSON.stringify(request.body),
+      });
+      const data = await res.json();
+      return reply.code(res.status).send(data);
     } catch (err) {
-      if (isPayBridgeError(err)) {
-        return reply.code(httpStatusForError(err)).send({
-          statusCode: httpStatusForError(err),
-          code: err.code,
-          message: err.message,
-        });
-      }
       return reply.code(500).send({ statusCode: 500, message: "Internal Server Error" });
     }
   });
 
-  // Verify a transaction via PayBridge SDK
+  // Verify a transaction via PayBridge API
   fastify.get<{ Params: { reference: string }; Querystring: { provider?: string } }>(
     "/payments/transaction/:reference",
     async (request, reply) => {
@@ -62,17 +63,13 @@ export const paymentRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       try {
-        const result = await paybridge.verifyTransaction({ provider, reference });
-        return result;
+        const res = await fetch(
+          `${env.PAYBRIDGE_API_URL}/payments/transaction/${encodeURIComponent(reference)}?provider=${encodeURIComponent(provider)}`,
+          { headers: { Authorization: `Bearer ${env.PAYBRIDGE_API_TOKEN}` } },
+        );
+        const data = await res.json();
+        return reply.code(res.status).send(data);
       } catch (err) {
-        if (isPayBridgeError(err)) {
-          const status = httpStatusForError(err);
-          return reply.code(status).send({
-            statusCode: status,
-            code: err.code,
-            message: err.message,
-          });
-        }
         return reply.code(500).send({ statusCode: 500, message: "Internal Server Error" });
       }
     },

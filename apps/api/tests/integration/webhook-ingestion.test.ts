@@ -12,6 +12,9 @@ vi.mock("../../src/persistence/db.js", () => ({
     webhookEvent: {
       create: vi.fn(),
     },
+    providerConfig: {
+      findFirst: vi.fn(),
+    },
   },
 }));
 
@@ -22,6 +25,12 @@ import { webhookIngestionService } from "../../src/services/webhook-ingestion.se
 describe("WebhookIngestionService", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.providerConfig.findFirst).mockResolvedValue({
+      id: "pc_1",
+      projectId: "proj_1",
+      provider: "paystack",
+      isActive: true,
+    } as never);
   });
 
   it("verifies signature, normalises, and persists a Paystack webhook", async () => {
@@ -57,7 +66,8 @@ describe("WebhookIngestionService", () => {
     });
     expect(prisma.webhookEvent.create).toHaveBeenCalledWith({
       data: {
-        provider: "paystack",
+        providerConfigId: "pc_1",
+        eventType: "payment.succeeded",
         payload: normalisedEvent,
         dedupKey: "paystack_charge_101",
         status: "pending",

@@ -16,10 +16,11 @@ export const webhooksRepo = {
         });
     },
 
-    async createAttempt(data: { webhookEventId: string; responseStatus?: number; error?: string }) {
+    async createAttempt(data: { webhookEventId: string; responseStatus?: number; error?: string; attemptNumber?: number }) {
         return prisma.webhookAttempt.create({
             data: {
                 webhookEventId: data.webhookEventId,
+                attemptNumber: data.attemptNumber ?? 1,
                 ...(data.responseStatus !== undefined && {
                     responseStatus: data.responseStatus,
                 }),

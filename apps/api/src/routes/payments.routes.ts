@@ -3,8 +3,8 @@
  */
 
 import { FastifyPluginAsync } from "fastify";
-import { PayBridgeClient } from "@paybridge/sdk";
-import { InitialisePaymentInput, RefundTransactionInput } from "@paybridge/sdk";
+import { InitialisePaymentInput } from "@paybridge/sdk";
+import { paymentService } from "../services/payment.service.js";
 import { env } from "../config/env.js";
 
 type PaymentProvider = "paystack" | "flutterwave";
@@ -24,24 +24,11 @@ type RefundBody = {
 };
 
 export const paymentRoutes: FastifyPluginAsync = async (fastify) => {
-    // Initialise a single SDK client with both providers' secret keys.
-    const client = new PayBridgeClient({
-        providers: {
-            paystack: {
-                secretKey: env.PAYSTACK_SECRET_KEY,
-            },
-            flutterwave: {
-                secretKey: env.FLUTTERWAVE_SECRET_KEY,
-                webhookSecretHash: env.FLUTTERWAVE_WEBHOOK_SECRET,
-            },
-        },
-    });
-
     // ------------------------------------------------------------
-    // Door 1 – Initialise a payment
+    // Door 1 – Initialise a payment (persisted via PaymentService)
     // ------------------------------------------------------------
     fastify.post<{ Body: InitialisePaymentInput }>("/initialise", async (request, reply) => {
-        const result = await client.initialisePayment(request.body);
+        const result = await paymentService.initialisePayment(request.body);
         return result;
     });
 
@@ -51,7 +38,7 @@ export const paymentRoutes: FastifyPluginAsync = async (fastify) => {
     fastify.get<{ Params: TransactionParams; Querystring: TransactionQuery }>("/transaction/:reference", async (request, reply) => {
         const { provider } = request.query;
         const { reference } = request.params;
-        const result = await client.getTransaction({ provider, reference });
+        const result = await paymentService.verifyTransaction({ provider, reference });
         return result;
     });
 
@@ -60,15 +47,15 @@ export const paymentRoutes: FastifyPluginAsync = async (fastify) => {
     // ------------------------------------------------------------
     fastify.post<{ Params: TransactionParams; Body: RefundBody }>("/:reference/refund", async (request, reply) => {
         const { provider, amountMinor, reason } = request.body;
-        const refundInput: RefundTransactionInput = {
+        const result = await paymentService.refundTransaction({
             provider,
             transactionReference: request.params.reference,
             amountMinor,
             reason,
-        };
-        const result = await client.refundTransaction(refundInput);
+        });
         return result;
     });
 };
+
 
 export default paymentRoutes;

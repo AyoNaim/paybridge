@@ -2754,6 +2754,50 @@ svg {
   color: #78847b;
 }
 
+.login-mode-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 20px;
+  color: #737d75;
+  font-size: 11px;
+  font-family: var(--font-sans);
+  line-height: 1.6;
+}
+
+.login-mode-toggle span {
+  color: #737d75;
+}
+
+.login-mode-link {
+  color: #176b60;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(23, 107, 96, 0.35);
+  text-underline-offset: 2px;
+  transition:
+    color 150ms ease,
+    text-decoration-color 150ms ease;
+}
+
+.login-mode-link:hover:not(:disabled) {
+  color: #11584f;
+  text-decoration-color: #176b60;
+}
+
+.login-mode-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .login-outside-note {
   margin: 20px 0 0;
   color: #969e97;

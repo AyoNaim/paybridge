@@ -3,9 +3,9 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link"
+import Link from "next/link";
 
-import { apiClient } from "@/lib/api-client";
+import { signIn, signUp } from "@/lib/auth-client";
 
 function PayBridgeMark() {
   return (
@@ -54,8 +54,11 @@ function EyeIcon({ visible }: { visible: boolean }) {
 export default function LoginPage() {
   const router = useRouter();
 
-  const [secret, setSecret] = useState("");
-  const [showSecret, setShowSecret] = useState(false);
+  const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -63,19 +66,46 @@ export default function LoginPage() {
     event.preventDefault();
     setError(null);
 
-    if (!secret.trim()) {
-      setError("Enter your dashboard auth secret to continue.");
+    if (!email.trim() || !password) {
+      setError("Enter your email address and password to continue.");
       return;
     }
 
     setSubmitting(true);
 
     try {
-      await apiClient.login(secret);
+      if (mode === "signUp") {
+        if (!name.trim()) {
+          setError("Enter your name to continue.");
+          return;
+        }
+        const { error: authError } = await signUp.email({
+          email: email.trim(),
+          password,
+          name: name.trim(),
+        });
+        if (authError) {
+          setError(authError.message || "Unable to create account.");
+          return;
+        }
+      } else {
+        const { error: authError } = await signIn.email({
+          email: email.trim(),
+          password,
+        });
+        if (authError) {
+          setError(authError.message || "Invalid email address or password.");
+          return;
+        }
+      }
+
       router.replace("/");
+      router.refresh();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Unable to authenticate.",
+        err instanceof Error
+          ? err.message
+          : `Unable to ${mode === "signUp" ? "create account" : "authenticate"}. Please try again.`,
       );
     } finally {
       setSubmitting(false);
@@ -145,12 +175,23 @@ export default function LoginPage() {
                 RESTRICTED ACCESS
               </div>
 
-              <h2>Welcome back.</h2>
-
-              <p>
-                Authenticate with your dashboard secret to access your
-                PayBridge workspace.
-              </p>
+              {mode === "signUp" ? (
+                <>
+                  <h2>Create an account.</h2>
+                  <p>
+                    Join PayBridge to inspect transactions, provider integrations
+                    and webhook delivery.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2>Welcome back.</h2>
+                  <p>
+                    Sign in with your email and password to access your
+                    PayBridge workspace.
+                  </p>
+                </>
+              )}
             </div>
 
             <form
@@ -158,32 +199,80 @@ export default function LoginPage() {
               onSubmit={(event) => void handleSubmit(event)}
             >
               {error && (
-                <div className="login-error" role="alert">
+                <div className="login-error" role="alert" id="login-error">
                   <span className="login-error-indicator" />
                   <span>{error}</span>
                 </div>
               )}
 
+              {mode === "signUp" && (
+                <div className="login-field">
+                  <label htmlFor="dashboard-name">
+                    Full name
+                    <span>REQUIRED</span>
+                  </label>
+
+                  <div className="login-input-wrap">
+                    <input
+                      id="dashboard-name"
+                      name="name"
+                      type="text"
+                      placeholder="John Doe"
+                      autoComplete="name"
+                      autoCapitalize="words"
+                      required
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      disabled={submitting}
+                      aria-invalid={Boolean(error)}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="login-field">
-                <label htmlFor="dashboard-secret">
-                  Dashboard secret
+                <label htmlFor="dashboard-email">
+                  Email address
                   <span>REQUIRED</span>
                 </label>
 
                 <div className="login-input-wrap">
                   <input
-                    id="dashboard-secret"
-                    name="secret"
-                    type={showSecret ? "text" : "password"}
-                    placeholder="Enter your authentication secret"
-                    autoComplete="current-password"
+                    id="dashboard-email"
+                    name="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    autoComplete="email"
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
                     autoFocus
                     required
-                    value={secret}
-                    onChange={(event) => setSecret(event.target.value)}
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    disabled={submitting}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={error ? "login-error" : "login-security-note"}
+                  />
+                </div>
+              </div>
+
+              <div className="login-field">
+                <label htmlFor="dashboard-password">
+                  Password
+                  <span>REQUIRED</span>
+                </label>
+
+                <div className="login-input-wrap">
+                  <input
+                    id="dashboard-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    placeholder="Enter your password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
                     disabled={submitting}
                     aria-invalid={Boolean(error)}
                     aria-describedby={error ? "login-error" : "login-security-note"}
@@ -192,12 +281,12 @@ export default function LoginPage() {
                   <button
                     type="button"
                     className="login-visibility-button"
-                    onClick={() => setShowSecret((previous) => !previous)}
-                    aria-label={showSecret ? "Hide secret" : "Show secret"}
-                    aria-pressed={showSecret}
+                    onClick={() => setShowPassword((previous) => !previous)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
                     disabled={submitting}
                   >
-                    <EyeIcon visible={showSecret} />
+                    <EyeIcon visible={showPassword} />
                   </button>
                 </div>
               </div>
@@ -207,7 +296,15 @@ export default function LoginPage() {
                 className="login-submit"
                 disabled={submitting}
               >
-                <span>{submitting ? "Verifying credentials" : "Access console"}</span>
+                <span>
+                  {submitting
+                    ? mode === "signUp"
+                      ? "Creating account"
+                      : "Verifying credentials"
+                    : mode === "signUp"
+                      ? "Create account"
+                      : "Access console"}
+                </span>
 
                 {submitting ? (
                   <span className="login-spinner" aria-hidden="true" />
@@ -221,12 +318,27 @@ export default function LoginPage() {
               <div className="login-security-note" id="login-security-note">
                 <LockIcon />
                 <p>
-                  Your secret is verified server-side and stored in an{" "}
-                  <span>HttpOnly</span> session cookie. It is never saved in
-                  browser storage.
+                  Your credentials are securely verified by Better Auth.
+                  Your authenticated session is maintained using an{" "}
+                  <span>HttpOnly</span> cookie, not browser storage.
                 </p>
               </div>
             </form>
+
+            <p className="login-mode-toggle">
+              <span>
+                {mode === "signIn"
+                  ? "Don't have an account? "
+                  : "Already have an account? "}
+              </span>
+              <button
+                type="button"
+                className="login-mode-link"
+                onClick={() => setMode(mode === "signIn" ? "signUp" : "signIn")}
+              >
+                {mode === "signIn" ? "Sign up" : "Sign in"}
+              </button>
+            </p>
 
             <div className="login-auth-footer">
               <span>PAYBRIDGE AUTHENTICATION</span>
