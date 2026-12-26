@@ -1,14 +1,21 @@
 /**
  * Inbound provider webhook routes (POST /webhooks/paystack, POST /webhooks/flutterwave)
  * using route-scoped raw-body capture before JSON parsing.
+ * Public routes: no session required. Signature verification is mandatory.
+ * Optional projectId scoping via query parameter.
  */
 import type { FastifyPluginAsync } from "fastify";
+import { z } from "zod";
 import { PayBridgeClient } from "@paybridge/sdk";
 import { env } from "../config/env.js";
 import prisma from "../persistence/db.js";
 import { findProviderConfigByProvider } from "../persistence/provider-config.repo.js";
 
 type Provider = "paystack" | "flutterwave";
+
+const projectQuerySchema = z.object({
+    projectId: z.string().min(1).optional(),
+});
 
 export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
     const client = new PayBridgeClient({
@@ -23,10 +30,11 @@ export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
         }
     });
 
-    fastify.post<{ Params: { provider: string } }>("/:provider", {
+    fastify.post<{ Params: { provider: string }; Querystring: { projectId?: string } }>("/:provider", {
         config: { rawBody: true }
     }, async (request, reply) => {
         const { provider } = request.params;
+        const parsed = projectQuerySchema.safeParse(request.query);
 
         if (provider !== "paystack" && provider !== "flutterwave") {
             return reply.code(400).send({ error: "Unsupported provider" });
@@ -37,7 +45,9 @@ export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
             return reply.code(400).send({ error: "Missing raw body for signature verification" });
         }
 
-        const pc = await findProviderConfigByProvider(provider);
+        const projectId = parsed.success ? parsed.data.projectId : undefined;
+
+        const pc = await findProviderConfigByProvider(provider, projectId);
         if (!pc) {
             return reply.code(404).send({ error: "Provider connection not found" });
         }
@@ -79,4 +89,3 @@ export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
         });
     });
 };
-

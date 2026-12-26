@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
+import { useProject } from "@/lib/project-context";
 import { formatDateTime, formatRelativeTime } from "@/lib/formatters";
 import type { PaginatedResponse, WebhookEventRecord } from "@/lib/types";
 import { Pagination } from "@/components/Pagination";
@@ -76,6 +77,7 @@ function ProviderIndicator({ provider }: { provider: string }) {
 function WebhooksContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { activeProjectId } = useProject();
 
   const [page, setPage] = useState(1);
   const [provider, setProvider] = useState(
@@ -88,6 +90,13 @@ function WebhooksContent() {
   const [error, setError] = useState<string | null>(null);
 
   const loadWebhooks = useCallback(async () => {
+    if (!activeProjectId) {
+      setLoading(false);
+      setResult(null);
+      setError(null);
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -95,6 +104,7 @@ function WebhooksContent() {
       const response = await apiClient.getWebhooks({
         page,
         limit: 20,
+        projectId: activeProjectId,
         ...(provider ? { provider } : {}),
         ...(status ? { status } : {}),
       });
@@ -112,7 +122,7 @@ function WebhooksContent() {
     } finally {
       setLoading(false);
     }
-  }, [page, provider, status, router]);
+  }, [page, provider, status, activeProjectId, router]);
 
   useEffect(() => {
     void loadWebhooks();
@@ -127,7 +137,7 @@ function WebhooksContent() {
   };
 
   const openWebhook = (id: string) => {
-    router.push(`/webhooks/${encodeURIComponent(id)}`);
+    router.push(`/webhooks/${encodeURIComponent(id)}?projectId=${activeProjectId}`);
   };
 
   const hasEvents = Boolean(result && result.data.length > 0);
@@ -449,6 +459,59 @@ function WebhooksContent() {
 }
 
 export default function WebhooksPage() {
+  const { activeProjectId } = useProject();
+
+  if (!activeProjectId) {
+    return (
+      <main className="mx-auto w-full max-w-[1440px] space-y-6 pb-10">
+        <header className="flex flex-col justify-between gap-4 border-b border-[#e5e8e3] pb-5 sm:flex-row sm:items-end">
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#89928b]">
+              <span>Monitoring</span>
+              <span className="text-[#c3c9c3]">/</span>
+              <span className="text-[#53615a]">Webhooks</span>
+            </div>
+
+            <h1 className="text-[25px] font-semibold tracking-[-0.045em] text-[#1c2420]">
+              Webhook events
+            </h1>
+
+            <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-[#727d75]">
+              Select a project to view your webhook events.
+            </p>
+          </div>
+        </header>
+
+        <div className="flex min-h-[260px] flex-col items-center justify-center px-5 py-12 text-center">
+          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-[#e5eae4] bg-[#f7f9f6] text-[#758279]">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="h-5 w-5"
+            >
+              <path
+                d="M4 7.5h16M6.5 7.5v11h11v-11M9 7.5V5h6v2.5M9.5 11.5h5M9.5 14.5h5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+
+          <p className="text-[13px] font-semibold text-[#354139]">
+            No project selected
+          </p>
+
+          <p className="mt-1.5 max-w-sm text-[12px] leading-5 text-[#879189]">
+            Create or select a project from the sidebar to view webhook events.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <Suspense
       fallback={

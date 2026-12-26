@@ -2,12 +2,16 @@ import { PayBridgeWebhookEvent } from "@paybridge/sdk";
 import prisma from "../persistence/db.js";
 
 export class WebhookProcessorService {
-    async processEvent(event: PayBridgeWebhookEvent): Promise<void> {
+    async processEvent(event: PayBridgeWebhookEvent, projectId?: string): Promise<void> {
         await prisma.$transaction(async (tx: any) => {
             switch (event.type) {
                 case "payment.succeeded": {
+                    const where: any = { reference: event.reference };
+                    if (projectId !== undefined) {
+                        where.projectId = projectId;
+                    }
                     await tx.transaction.updateMany({
-                        where: { reference: event.reference },
+                        where,
                         data: {
                             status: "succeeded",
                             providerTransactionId: event.providerTransactionId,
@@ -17,8 +21,12 @@ export class WebhookProcessorService {
                     break;
                 }
                 case "payment.failed": {
+                    const where: any = { reference: event.reference };
+                    if (projectId !== undefined) {
+                        where.projectId = projectId;
+                    }
                     await tx.transaction.updateMany({
-                        where: { reference: event.reference },
+                        where,
                         data: {
                             status: "failed",
                             providerTransactionId: event.providerTransactionId,
@@ -44,4 +52,3 @@ export class WebhookProcessorService {
 }
 
 export const webhookProcessorService = new WebhookProcessorService();
-

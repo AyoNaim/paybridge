@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 
 import { NavShell } from "@/components/NavShell";
+import { ProjectProvider } from "@/lib/project-context";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 const geist = Geist({
@@ -75,7 +77,10 @@ export default function RootLayout({ children }: RootLayoutProps) {
       className={`${geist.variable} ${geistMono.variable}`}
     >
       <body>
-        <NavShell>{children}</NavShell>
+        <ProjectProvider>
+          <NavShell>{children}</NavShell>
+        </ProjectProvider>
+        <Toaster />
       </body>
     </html>
   );

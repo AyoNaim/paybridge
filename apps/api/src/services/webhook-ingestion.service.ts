@@ -7,11 +7,12 @@ export interface IngestWebhookInput {
     provider: Provider;
     rawBody: string | Buffer;
     signature: string;
+    projectId?: string;
 }
 
 export class WebhookIngestionService {
     async ingest(input: IngestWebhookInput): Promise<void> {
-        const { provider, rawBody, signature } = input;
+        const { provider, rawBody, signature, projectId } = input;
 
         const isValid = paybridge.verifyWebhookSignature({
             provider,
@@ -31,7 +32,7 @@ export class WebhookIngestionService {
             rawBody,
         });
 
-        const pc = await findProviderConfigByProvider(provider);
+        const pc = await findProviderConfigByProvider(provider, projectId);
         if (!pc) throw new Error(`No provider config for ${provider}`);
 
         try {
@@ -54,4 +55,3 @@ export class WebhookIngestionService {
 }
 
 export const webhookIngestionService = new WebhookIngestionService();
-

@@ -8,17 +8,17 @@ import type {
     RefundResult,
 } from "@paybridge/sdk";
 
-async function resolveProviderConfig(provider: string) {
-    const pc = await findProviderConfigByProvider(provider);
+async function resolveProviderConfig(provider: string, projectId?: string) {
+    const pc = await findProviderConfigByProvider(provider, projectId);
     if (!pc) throw new Error(`No active provider config for ${provider}`);
     return pc;
 }
 
-async function create(data: InitialisePaymentInput) {
-    const pc = await resolveProviderConfig(data.provider);
+async function create(data: InitialisePaymentInput & { projectId?: string }) {
+    const pc = await resolveProviderConfig(data.provider, data.projectId);
     return prisma.transaction.create({
         data: {
-            projectId: pc.projectId,
+            projectId: data.projectId ?? pc.projectId,
             provider: data.provider,
             providerConfigId: pc.id,
             reference: data.reference,
@@ -34,9 +34,13 @@ async function create(data: InitialisePaymentInput) {
     });
 }
 
-async function findByReference(reference: string) {
+async function findByReference(reference: string, projectId?: string) {
+    const where: Prisma.TransactionWhereInput = { reference };
+    if (projectId !== undefined) {
+        where.projectId = projectId;
+    }
     return prisma.transaction.findFirst({
-        where: { reference },
+        where,
         include: { refunds: true },
     });
 }
@@ -45,8 +49,13 @@ async function updateStatus(
     reference: string,
     status: TransactionStatus,
     providerTransactionId?: string,
+    projectId?: string,
 ) {
-    const tx = await prisma.transaction.findFirst({ where: { reference } });
+    const where: Prisma.TransactionWhereInput = { reference };
+    if (projectId !== undefined) {
+        where.projectId = projectId;
+    }
+    const tx = await prisma.transaction.findFirst({ where });
     if (!tx) throw new Error(`Transaction with reference ${reference} not found`);
     return prisma.transaction.update({
         where: { id: tx.id },
@@ -69,11 +78,17 @@ async function createRefund(
     > & {
         transactionReference: string;
         reason?: string | undefined;
+        projectId?: string;
     },
 ) {
-    const transaction = await prisma.transaction.findFirst({
-        where: { reference: data.transactionReference },
-    });
+    const where: Prisma.TransactionWhereInput = {
+        reference: data.transactionReference,
+    };
+    if (data.projectId !== undefined) {
+        where.projectId = data.projectId;
+    }
+
+    const transaction = await prisma.transaction.findFirst({ where });
 
     if (!transaction) {
         throw new Error(

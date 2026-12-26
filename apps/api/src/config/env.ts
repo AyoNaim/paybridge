@@ -15,6 +15,7 @@ const envSchema = z.object({
     BETTER_AUTH_SECRET: z.string().min(32),
     BETTER_AUTH_URL: z.string().url(),
     DASHBOARD_AUTH_SECRET: z.string().min(8),
+    API_PUBLIC_URL: z.string().url(),
 });
 
 export const env = envSchema.parse(process.env);

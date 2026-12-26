@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
+import { useProject } from "@/lib/project-context";
 import { formatDateTime } from "@/lib/formatters";
 import type { ProviderConfigRecord } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -198,18 +199,70 @@ function ProviderCard({
 
 export default function ProvidersPage() {
   const router = useRouter();
+  const { activeProjectId } = useProject();
 
   const [providers, setProviders] = useState<ProviderConfigRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
 
+  if (!activeProjectId) {
+    return (
+      <main className="mx-auto w-full max-w-[1440px] space-y-6 pb-10">
+        <header className="flex flex-col justify-between gap-4 border-b border-[#e5e8e3] pb-5 sm:flex-row sm:items-end">
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#89928b]">
+              <span>Configuration</span>
+              <span className="text-[#c3c9c3]">/</span>
+              <span className="text-[#53615a]">Providers</span>
+            </div>
+
+            <h1 className="text-[25px] font-semibold tracking-[-0.045em] text-[#1c2420]">
+              Payment providers
+            </h1>
+
+            <p className="mt-1.5 max-w-xl text-[13px] leading-5 text-[#727d75]">
+              Select a project to view your payment providers.
+            </p>
+          </div>
+        </header>
+
+        <div className="flex min-h-[260px] flex-col items-center justify-center px-5 py-12 text-center">
+          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-[#e5eae4] bg-[#f7f9f6] text-[#758279]">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="h-5 w-5"
+            >
+              <path
+                d="M9 12.5h22M9 18.5h22M9 24.5h16M19 28 18 11h6L15 28H9Z"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
+
+          <p className="text-[13px] font-semibold text-[#354139]">
+            No project selected
+          </p>
+
+          <p className="mt-1.5 max-w-sm text-[12px] leading-5 text-[#879189]">
+            Create or select a project from the sidebar to view providers.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   const loadProviders = useCallback(async () => {
     setLoading(true);
     setError(null);
 
     try {
-      const data = await apiClient.getProviders();
+      const data = await apiClient.getProviders(activeProjectId);
       setProviders(data);
     } catch (err) {
       const msg =
@@ -223,7 +276,7 @@ export default function ProvidersPage() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [activeProjectId, router]);
 
   useEffect(() => {
     void loadProviders();
@@ -233,14 +286,15 @@ export default function ProvidersPage() {
     providerName: string,
     currentStatus: boolean
   ) => {
-    if (toggling) return;
+    if (toggling || !activeProjectId) return;
 
     setToggling(providerName);
 
     try {
       const updated = await apiClient.updateProviderStatus(
         providerName,
-        !currentStatus
+        !currentStatus,
+        activeProjectId
       );
 
       setProviders((prev) =>

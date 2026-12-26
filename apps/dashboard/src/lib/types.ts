@@ -110,3 +110,18 @@ export interface ReplayWebhookResponse {
   message: string;
   id: string;
 }
+
+export interface ProjectRecord {
+  id: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectListParams {
+  page?: number;
+  limit?: number;
+}

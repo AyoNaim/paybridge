@@ -1,17 +1,25 @@
 import prisma from "./db.js";
 
 export const webhooksRepo = {
-    async findPending(limit: number = 10) {
+    async findPending(limit: number = 10, projectId?: string) {
+        const where: { status: string; projectId?: string } = { status: "pending" };
+        if (projectId !== undefined) {
+            where.projectId = projectId;
+        }
         return prisma.webhookEvent.findMany({
-            where: { status: "pending" },
+            where,
             take: limit,
             orderBy: { createdAt: "asc" },
         });
     },
 
-    async updateStatus(id: string, status: "pending" | "succeeded" | "failed") {
+    async updateStatus(id: string, status: "pending" | "succeeded" | "failed", projectId?: string) {
+        const where: { id: string; projectId?: string } = { id };
+        if (projectId !== undefined) {
+            where.projectId = projectId;
+        }
         return prisma.webhookEvent.update({
-            where: { id },
+            where,
             data: { status },
         });
     },
@@ -29,4 +37,3 @@ export const webhooksRepo = {
         });
     },
 };
-

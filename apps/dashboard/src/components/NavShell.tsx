@@ -6,6 +6,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 
 import { apiClient } from "@/lib/api-client";
+import { useProject } from "@/lib/project-context";
+import { CreateProjectDialog } from "@/components/CreateProjectDialog";
+import { Button } from "@/components/ui/button";
+import { Plus } from "lucide-react";
 
 interface NavItem {
   href: string;
@@ -66,6 +70,77 @@ const NAV_ITEMS: NavItem[] = [
     ),
   },
 ];
+
+function ProjectSelector() {
+  const { projects, activeProjectId, setActiveProject, loading } = useProject();
+
+  if (loading) {
+    return (
+      <div className="project-selector">
+        <div className="project-selector-spinner" />
+        <span className="project-selector-loading">Loading projects…</span>
+      </div>
+    );
+  }
+
+  const activeProjects = projects.filter((p) => p.isActive && !p.archivedAt);
+  const otherProjects = projects.filter(
+    (p) => !p.isActive || p.archivedAt
+  );
+
+  return (
+    <div className="project-selector">
+      <div className="project-selector-section">
+        <div className="project-selector-header">
+          <span className="project-selector-label">Active projects</span>
+          <CreateProjectDialog>
+            <Button type="button" size="icon" variant="ghost" className="h-6 w-6" aria-label="Create new project">
+              <Plus className="h-4 w-4" />
+            </Button>
+          </CreateProjectDialog>
+        </div>
+
+        <div className="project-selector-list">
+          {activeProjects.length === 0 ? (
+            <p className="project-selector-empty-text">No active projects.</p>
+          ) : (
+            activeProjects.map((project) => (
+              <button
+                key={project.id}
+                type="button"
+                onClick={() => setActiveProject(project.id)}
+                className={`project-selector-item ${activeProjectId === project.id ? "active" : ""}`}
+              >
+                <span className="project-selector-dot" />
+                <span className="project-selector-name">{project.name}</span>
+              </button>
+            ))
+          )}
+        </div>
+
+        {otherProjects.length > 0 && (
+          <>
+            <div className="project-selector-divider" />
+            <span className="project-selector-label">Other projects</span>
+            <div className="project-selector-list">
+              {otherProjects.map((project) => (
+                <button
+                  key={project.id}
+                  type="button"
+                  onClick={() => setActiveProject(project.id)}
+                  className={`project-selector-item ${activeProjectId === project.id ? "active" : ""}`}
+                >
+                  <span className="project-selector-dot muted" />
+                  <span className="project-selector-name">{project.name}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function BrandMark() {
   return (
@@ -226,6 +301,10 @@ export function NavShell({ children }: NavShellProps) {
             })}
           </div>
         </nav>
+
+        <div className="sidebar-project-section">
+          <ProjectSelector />
+        </div>
 
         <div className="sidebar-bottom">
           <div className="sidebar-environment">

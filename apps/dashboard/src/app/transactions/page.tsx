@@ -11,6 +11,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { apiClient } from "@/lib/api-client";
+import { useProject } from "@/lib/project-context";
 import {
   formatDateTime,
   formatMoney,
@@ -94,6 +95,7 @@ function RefreshIcon({ spinning }: { spinning: boolean }) {
 function TransactionsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { activeProjectId } = useProject();
 
   const [page, setPage] = useState(1);
   const [provider, setProvider] = useState(
@@ -115,6 +117,13 @@ function TransactionsContent() {
   const [error, setError] = useState<string | null>(null);
 
   const loadTransactions = useCallback(async () => {
+    if (!activeProjectId) {
+      setLoading(false);
+      setResult(null);
+      setError(null);
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -122,6 +131,7 @@ function TransactionsContent() {
       const response = await apiClient.getTransactions({
         page,
         limit: 20,
+        projectId: activeProjectId,
         ...(provider ? { provider } : {}),
         ...(status ? { status } : {}),
         ...(search ? { search } : {}),
@@ -143,7 +153,7 @@ function TransactionsContent() {
     } finally {
       setLoading(false);
     }
-  }, [page, provider, status, search, router]);
+  }, [page, provider, status, search, activeProjectId, router]);
 
   useEffect(() => {
     void loadTransactions();
@@ -520,6 +530,61 @@ function TransactionsContent() {
 }
 
 export default function TransactionsPage() {
+  const { activeProjectId } = useProject();
+
+  if (!activeProjectId) {
+    return (
+      <div className="mx-auto w-full max-w-[1440px] space-y-7 pb-10">
+        <header className="flex flex-col justify-between gap-5 border-b border-[#e6e9e5] pb-6 sm:flex-row sm:items-end">
+          <div>
+            <div className="mb-3 flex items-center gap-2">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#176b60]" />
+              <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7b847e]">
+                PayBridge / Payments
+              </span>
+            </div>
+
+            <h1 className="text-3xl font-semibold tracking-[-0.055em] text-[#202723] sm:text-[2.35rem]">
+              Transactions
+            </h1>
+
+            <p className="mt-2 max-w-xl text-sm leading-6 text-[#747e77]">
+              Select a project to view your transaction records.
+            </p>
+          </div>
+        </header>
+
+        <div className="flex min-h-64 items-center justify-center px-5 text-center">
+          <div className="flex flex-col items-center gap-4">
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg border border-[#e5eae4] bg-[#f7f9f6] text-[#758279]">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                className="h-6 w-6"
+              >
+                <path
+                  d="M3 9h18M8 4v5m8-5v5"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+
+            <p className="text-sm font-semibold text-[#465149]">
+              No project selected
+            </p>
+
+            <p className="mt-1 max-w-sm text-xs leading-5 text-[#929b94]">
+              Create or select a project from the sidebar to view transactions.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Suspense
       fallback={

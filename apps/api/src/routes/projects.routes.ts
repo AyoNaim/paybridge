@@ -90,18 +90,16 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
         },
     );
 
-    // List the authenticated user's active projects
+    // List the authenticated user's projects (active and archived)
     fastify.get(
         "/",
         async (request, reply) => {
             const userId = getUserId(request, reply);
             if (!userId) return;
 
-            const projects = await prisma.project.findMany({
+            const allProjects = await prisma.project.findMany({
                 where: {
                     userId,
-                    archivedAt: null,
-                    isActive: true,
                 },
                 select: {
                     id: true,
@@ -117,7 +115,25 @@ export const projectRoutes: FastifyPluginAsync = async (fastify) => {
                 },
             });
 
-            return reply.send({ data: projects });
+            // Default project: the first active project, or the first project overall
+            const defaultProject = await prisma.project.findFirst({
+                where: {
+                    userId,
+                    archivedAt: null,
+                    isActive: true,
+                },
+                select: {
+                    id: true,
+                    name: true,
+                    description: true,
+                    isActive: true,
+                    archivedAt: true,
+                    createdAt: true,
+                    updatedAt: true,
+                },
+            });
+
+            return reply.send({ data: allProjects, defaultProject });
         },
     );
 

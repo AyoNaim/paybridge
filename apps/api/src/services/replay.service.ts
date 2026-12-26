@@ -3,9 +3,14 @@ import { webhookProcessorService } from "./webhook-processor.service.js";
 import { PayBridgeWebhookEvent } from "@paybridge/sdk";
 
 export class ReplayService {
-    async replayEvent(eventId: string): Promise<void> {
-        const webhookEvent = await prisma.webhookEvent.findUnique({
-            where: { id: eventId },
+    async replayEvent(eventId: string, projectId?: string): Promise<void> {
+        const where: { id: string; projectId?: string } = { id: eventId };
+        if (projectId !== undefined) {
+            where.projectId = projectId;
+        }
+
+        const webhookEvent = await prisma.webhookEvent.findFirst({
+            where,
         });
 
         if (!webhookEvent) {
@@ -20,7 +25,7 @@ export class ReplayService {
 
         try {
             // Re-run the processor on the stored payload
-            await webhookProcessorService.processEvent(webhookEvent.payload as unknown as PayBridgeWebhookEvent);
+            await webhookProcessorService.processEvent(webhookEvent.payload as unknown as PayBridgeWebhookEvent, projectId);
 
             // Mark event as succeeded upon successful replay
             await prisma.webhookEvent.update({

@@ -14,6 +14,8 @@ import type {
   TransactionRecord,
   WebhookEventRecord,
   WebhookListParams,
+  ProjectRecord,
+  ProjectListParams,
 } from "./types";
 
 const SERVER_API_BASE =
@@ -92,42 +94,59 @@ export const apiClient = {
 
   logout: () => authRequest("/api/auth/logout"),
 
-  getOverview: () => fetcher<DashboardOverview>("/proxy/dashboard/overview"),
+  getOverview: (projectId?: string) =>
+    fetcher<DashboardOverview>(
+      `/proxy/dashboard/overview${buildQuery({ projectId })}`,
+    ),
 
-  getTransactions: (params: TransactionListParams = {}) =>
+  getTransactions: (params: TransactionListParams & { projectId?: string } = {}) =>
     fetcher<PaginatedResponse<TransactionRecord>>(
       `/proxy/dashboard/transactions${buildQuery({ ...params })}`,
     ),
 
-  getTransactionByReference: (reference: string) =>
+  getTransactionByReference: (reference: string, projectId?: string) =>
     fetcher<TransactionRecord>(
-      `/proxy/dashboard/transactions/${encodeURIComponent(reference)}`,
+      `/proxy/dashboard/transactions/${encodeURIComponent(reference)}${buildQuery({ projectId })}`,
     ),
 
-  getWebhooks: (params: WebhookListParams = {}) =>
+  getWebhooks: (params: WebhookListParams & { projectId?: string } = {}) =>
     fetcher<PaginatedResponse<WebhookEventRecord>>(
       `/proxy/dashboard/webhooks${buildQuery({ ...params })}`,
     ),
 
-  getWebhookById: (id: string) =>
+  getWebhookById: (id: string, projectId?: string) =>
     fetcher<WebhookEventRecord>(
-      `/proxy/dashboard/webhooks/${encodeURIComponent(id)}`,
+      `/proxy/dashboard/webhooks/${encodeURIComponent(id)}${buildQuery({ projectId })}`,
     ),
 
-  replayWebhook: (id: string) =>
+  replayWebhook: (id: string, projectId?: string) =>
     fetcher<ReplayWebhookResponse>(
-      `/proxy/dashboard/webhooks/${encodeURIComponent(id)}/replay`,
+      `/proxy/dashboard/webhooks/${encodeURIComponent(id)}/replay${buildQuery({ projectId })}`,
       { method: "POST" },
     ),
 
-  getProviders: () => fetcher<ProviderConfigRecord[]>("/proxy/dashboard/providers"),
+  getProviders: (projectId?: string) =>
+    fetcher<ProviderConfigRecord[]>(
+      `/proxy/dashboard/providers${buildQuery({ projectId })}`,
+    ),
 
-  updateProviderStatus: (provider: string, isActive: boolean) =>
+  updateProviderStatus: (provider: string, isActive: boolean, projectId?: string) =>
     fetcher<ProviderConfigRecord>(
-      `/proxy/dashboard/providers/${encodeURIComponent(provider)}`,
+      `/proxy/dashboard/providers/${encodeURIComponent(provider)}${buildQuery({ projectId })}`,
       {
         method: "PATCH",
         body: JSON.stringify({ isActive }),
       },
     ),
+
+  getProjects: (params: ProjectListParams = {}) =>
+    fetcher<{ data: ProjectRecord[]; defaultProject: ProjectRecord | null }>(
+      `/proxy/dashboard/projects${buildQuery({ ...params })}`,
+    ),
+
+  createProject: (body: { name: string; description?: string }) =>
+    fetcher<{ data: ProjectRecord }>("/proxy/dashboard/projects/", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
