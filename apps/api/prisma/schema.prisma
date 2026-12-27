@@ -109,7 +109,7 @@ model ProviderConfig {
   provider          String
   secretKey         String
   webhookSecretHash String?
-  webhookToken      String  @unique
+  webhookToken      String?  @unique
   isActive          Boolean @default(true)
 
   transactions  Transaction[]

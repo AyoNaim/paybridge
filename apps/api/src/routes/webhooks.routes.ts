@@ -1,91 +1,173 @@
+
 /**
- * Inbound provider webhook routes (POST /webhooks/paystack, POST /webhooks/flutterwave)
- * using route-scoped raw-body capture before JSON parsing.
- * Public routes: no session required. Signature verification is mandatory.
- * Optional projectId scoping via query parameter.
+ * Inbound provider webhook routes:
+ * POST /webhooks/paystack/:token
+ * POST /webhooks/flutterwave/:token
+ *
+ * Public routes: no session required.
+ * Signature verification is mandatory.
+ * Each webhook is resolved to its project-specific ProviderConfig.
  */
+
 import type { FastifyPluginAsync } from "fastify";
-import { z } from "zod";
 import { PayBridgeClient } from "@paybridge/sdk";
-import { env } from "../config/env.js";
+import type { ProviderConfig } from "@prisma/client";
+
 import prisma from "../persistence/db.js";
-import { findProviderConfigByProvider } from "../persistence/provider-config.repo.js";
 
 type Provider = "paystack" | "flutterwave";
 
-const projectQuerySchema = z.object({
-    projectId: z.string().min(1).optional(),
-});
+/**
+ * Creates a PayBridge client using the credentials
+ * belonging to the specific provider configuration.
+ */
+function createProjectClient(
+    provider: Provider,
+    config: ProviderConfig,
+): PayBridgeClient {
+    if (provider === "paystack") {
+        return new PayBridgeClient({
+            providers: {
+                paystack: {
+                    secretKey: config.secretKey,
+                },
+            },
+        });
+    }
+
+    if (!config.webhookSecretHash) {
+        throw new Error(
+            "Flutterwave webhook secret hash is missing from provider configuration.",
+        );
+    }
+
+    return new PayBridgeClient({
+        providers: {
+            flutterwave: {
+                secretKey: config.secretKey,
+                webhookSecretHash: config.webhookSecretHash,
+            },
+        },
+    });
+}
 
 export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
-    const client = new PayBridgeClient({
-        providers: {
-            paystack: {
-                secretKey: env.PAYSTACK_SECRET_KEY
-            },
-            flutterwave: {
-                secretKey: env.FLUTTERWAVE_SECRET_KEY,
-                webhookSecretHash: env.FLUTTERWAVE_WEBHOOK_SECRET
+    fastify.post<{
+        Params: {
+            provider: string;
+            token: string;
+        };
+    }>(
+        "/:provider/:token",
+        {
+            config: { rawBody: true },
+        },
+        async (request, reply) => {
+            const { provider, token } = request.params;
+
+            // 1. Validate provider.
+            if (provider !== "paystack" && provider !== "flutterwave") {
+                return reply.code(400).send({
+                    error: "Unsupported provider",
+                });
             }
-        }
-    });
 
-    fastify.post<{ Params: { provider: string }; Querystring: { projectId?: string } }>("/:provider", {
-        config: { rawBody: true }
-    }, async (request, reply) => {
-        const { provider } = request.params;
-        const parsed = projectQuerySchema.safeParse(request.query);
+            // 2. Get the original request body for signature verification.
+            const rawBody = (request as any).rawBody as Buffer | undefined;
 
-        if (provider !== "paystack" && provider !== "flutterwave") {
-            return reply.code(400).send({ error: "Unsupported provider" });
-        }
+            if (!rawBody) {
+                return reply.code(400).send({
+                    error: "Missing raw body for signature verification",
+                });
+            }
 
-        const rawBody = (request as any).rawBody;
-        if (!rawBody) {
-            return reply.code(400).send({ error: "Missing raw body for signature verification" });
-        }
-
-        const projectId = parsed.success ? parsed.data.projectId : undefined;
-
-        const pc = await findProviderConfigByProvider(provider, projectId);
-        if (!pc) {
-            return reply.code(404).send({ error: "Provider connection not found" });
-        }
-
-        const isValid = client.verifyWebhookSignature({
-            provider: provider as Provider,
-            rawBody,
-            headers: request.headers as Record<string, string>
-        });
-
-        if (!isValid) {
-            return reply.code(401).send({ error: "Invalid webhook signature" });
-        }
-
-        const event = client.normaliseWebhookEvent({
-            provider: provider as Provider,
-            rawBody
-        });
-
-        try {
-            await prisma.webhookEvent.create({
-                data: {
-                    providerConfigId: pc.id,
-                    eventType: event.type,
-                    payload: event as any,
-                    dedupKey: event.dedupKey,
-                    status: "pending"
-                }
+            // 3. Resolve the exact provider configuration using its token.
+            const config = await prisma.providerConfig.findUnique({
+                where: {
+                    webhookToken: token,
+                },
             });
-        } catch (error: any) {
-            if (error.code === "P2002") {
-                return reply.code(200).send({ message: "Duplicate event ignored" });
-            }
-            throw error;
-        }
 
-        return reply.code(200).send({
-            message: "Webhook accepted and queued for processing"
-        });
-    });
+            if (
+                !config ||
+                config.provider !== provider ||
+                !config.isActive
+            ) {
+                return reply.code(404).send({
+                    error: "Provider configuration not found",
+                });
+            }
+
+            // 4. Initialize PayBridge with this project's credentials.
+            let projectPaybridge: PayBridgeClient;
+
+            try {
+                projectPaybridge = createProjectClient(
+                    provider as Provider,
+                    config,
+                );
+            } catch (error) {
+                request.log.error(
+                    error,
+                    "Failed to initialize project webhook client",
+                );
+
+                return reply.code(500).send({
+                    error: "Provider webhook configuration is incomplete",
+                });
+            }
+
+            // 5. Verify the webhook signature.
+            const isValid = projectPaybridge.verifyWebhookSignature({
+                provider: provider as Provider,
+                rawBody,
+                headers: request.headers as Record<string, string>,
+            });
+
+            if (!isValid) {
+                return reply.code(401).send({
+                    error: "Invalid webhook signature",
+                });
+            }
+
+            // 6. Normalize the verified webhook event.
+            const event = projectPaybridge.normaliseWebhookEvent({
+                provider: provider as Provider,
+                rawBody,
+            });
+
+            // 7. Persist the event against the correct provider configuration.
+            try {
+                await prisma.webhookEvent.create({
+                    data: {
+                        providerConfigId: config.id,
+                        eventType: event.type,
+                        payload: event as any,
+                        dedupKey: event.dedupKey,
+                        status: "pending",
+                    },
+                });
+            } catch (error: unknown) {
+                if (
+                    typeof error === "object" &&
+                    error !== null &&
+                    "code" in error &&
+                    error.code === "P2002"
+                ) {
+                    return reply.code(200).send({
+                        message: "Duplicate event ignored",
+                    });
+                }
+
+                throw error;
+            }
+
+            // 8. Acknowledge successful receipt.
+            return reply.code(200).send({
+                message: "Webhook accepted and queued for processing",
+            });
+        },
+    );
 };
+
+export default webhooksRoutes;

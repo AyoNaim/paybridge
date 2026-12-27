@@ -71,7 +71,11 @@ export interface ProviderConfigRecord {
   id: string;
   provider: string;
   isActive: boolean;
+
+  hasSecretKey: boolean;
   hasWebhookSecret: boolean;
+  hasWebhookUrl: boolean;
+
   createdAt: string;
   updatedAt: string;
 }

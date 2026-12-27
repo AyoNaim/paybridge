@@ -1,8 +1,11 @@
 /**
  * Typed HTTP client for calling PayBridge dashboard endpoints.
- * - Browser calls go through Next.js's same-origin proxy (/api/proxy) with HTTP-only cookies
- *   so DASHBOARD_AUTH_SECRET never reaches the browser or localStorage.
- * - Server Component calls go directly to apps/api with the server-side Bearer secret.
+ *
+ * Browser calls go through the Next.js same-origin proxy (/api/proxy)
+ * using HTTP-only cookies. DASHBOARD_AUTH_SECRET never reaches the browser.
+ *
+ * Server Component calls go directly to apps/api using the server-side
+ * Bearer secret.
  */
 
 import type {
@@ -24,7 +27,23 @@ const SERVER_API_BASE =
   process.env.NEXT_PUBLIC_API_URL ||
   "http://localhost:4000";
 
-function buildQuery(params: Record<string, string | number | undefined>): string {
+type PaymentProvider = "paystack" | "flutterwave";
+
+export interface GenerateWebhookUrlResponse {
+  provider: PaymentProvider;
+  projectId: string;
+  webhookUrl: string;
+  generated: boolean;
+}
+
+interface ApiErrorResponse {
+  message?: string;
+  error?: string;
+}
+
+function buildQuery(
+  params: Record<string, string | number | undefined>,
+): string {
   const searchParams = new URLSearchParams();
 
   for (const [key, value] of Object.entries(params)) {
@@ -42,17 +61,22 @@ async function fetcher<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const isBrowser = typeof window !== "undefined";
+
   const url = isBrowser
     ? `/api/${endpoint}`
     : `${SERVER_API_BASE}${endpoint}`;
 
   const headers = new Headers(options.headers);
-  if (!headers.has("Content-Type")) {
+
+  if (!headers.has("Content-Type") && options.body !== undefined) {
     headers.set("Content-Type", "application/json");
   }
 
   if (!isBrowser && process.env.DASHBOARD_AUTH_SECRET) {
-    headers.set("Authorization", `Bearer ${process.env.DASHBOARD_AUTH_SECRET}`);
+    headers.set(
+      "Authorization",
+      `Bearer ${process.env.DASHBOARD_AUTH_SECRET}`,
+    );
   }
 
   const response = await fetch(url, {
@@ -64,14 +88,22 @@ async function fetcher<T>(
   if (!response.ok) {
     const error = (await response
       .json()
-      .catch(() => ({ message: "Unknown error" }))) as { message?: string };
-    throw new Error(error.message || `API error: ${response.status}`);
+      .catch(() => ({ message: "Unknown error" }))) as ApiErrorResponse;
+
+    throw new Error(
+      error.message ||
+      error.error ||
+      `API request failed with status ${response.status}`,
+    );
   }
 
   return response.json() as Promise<T>;
 }
 
-async function authRequest(path: string, body?: unknown): Promise<{ message: string }> {
+async function authRequest(
+  path: string,
+  body?: unknown,
+): Promise<{ message: string }> {
   const response = await fetch(path, {
     method: "POST",
     credentials: "include",
@@ -82,44 +114,62 @@ async function authRequest(path: string, body?: unknown): Promise<{ message: str
   if (!response.ok) {
     const error = (await response
       .json()
-      .catch(() => ({ message: "Authentication failed" }))) as { message?: string };
-    throw new Error(error.message || `Auth error: ${response.status}`);
+      .catch(() => ({ message: "Authentication failed" }))) as ApiErrorResponse;
+
+    throw new Error(
+      error.message || error.error || `Auth error: ${response.status}`,
+    );
   }
 
   return response.json() as Promise<{ message: string }>;
 }
 
 export const apiClient = {
-  login: (secret: string) => authRequest("/api/auth/login", { secret }),
+  login: (secret: string) =>
+    authRequest("/api/auth/login", { secret }),
 
-  logout: () => authRequest("/api/auth/logout"),
+  logout: () =>
+    authRequest("/api/auth/logout"),
 
   getOverview: (projectId?: string) =>
     fetcher<DashboardOverview>(
       `/proxy/dashboard/overview${buildQuery({ projectId })}`,
     ),
 
-  getTransactions: (params: TransactionListParams & { projectId?: string } = {}) =>
+  getTransactions: (
+    params: TransactionListParams & { projectId?: string } = {},
+  ) =>
     fetcher<PaginatedResponse<TransactionRecord>>(
       `/proxy/dashboard/transactions${buildQuery({ ...params })}`,
     ),
 
-  getTransactionByReference: (reference: string, projectId?: string) =>
+  getTransactionByReference: (
+    reference: string,
+    projectId?: string,
+  ) =>
     fetcher<TransactionRecord>(
       `/proxy/dashboard/transactions/${encodeURIComponent(reference)}${buildQuery({ projectId })}`,
     ),
 
-  getWebhooks: (params: WebhookListParams & { projectId?: string } = {}) =>
+  getWebhooks: (
+    params: WebhookListParams & { projectId?: string } = {},
+  ) =>
     fetcher<PaginatedResponse<WebhookEventRecord>>(
       `/proxy/dashboard/webhooks${buildQuery({ ...params })}`,
     ),
 
-  getWebhookById: (id: string, projectId?: string) =>
+  getWebhookById: (
+    id: string,
+    projectId?: string,
+  ) =>
     fetcher<WebhookEventRecord>(
       `/proxy/dashboard/webhooks/${encodeURIComponent(id)}${buildQuery({ projectId })}`,
     ),
 
-  replayWebhook: (id: string, projectId?: string) =>
+  replayWebhook: (
+    id: string,
+    projectId?: string,
+  ) =>
     fetcher<ReplayWebhookResponse>(
       `/proxy/dashboard/webhooks/${encodeURIComponent(id)}/replay${buildQuery({ projectId })}`,
       { method: "POST" },
@@ -130,7 +180,11 @@ export const apiClient = {
       `/proxy/dashboard/providers${buildQuery({ projectId })}`,
     ),
 
-  updateProviderStatus: (provider: string, isActive: boolean, projectId?: string) =>
+  updateProviderStatus: (
+    provider: string,
+    isActive: boolean,
+    projectId?: string,
+  ) =>
     fetcher<ProviderConfigRecord>(
       `/proxy/dashboard/providers/${encodeURIComponent(provider)}${buildQuery({ projectId })}`,
       {
@@ -139,12 +193,67 @@ export const apiClient = {
       },
     ),
 
+  /**
+   * Generate or retrieve the incoming provider webhook URL.
+   *
+   * The backend preserves an existing token, so calling this method
+   * repeatedly will not rotate or invalidate an existing webhook URL.
+   */
+  generateProviderWebhookUrl: (
+    projectId: string,
+    provider: PaymentProvider,
+  ) =>
+    fetcher<GenerateWebhookUrlResponse>(
+      `/proxy/dashboard/projects/${encodeURIComponent(projectId)}/providers/${provider}/webhook-url`,
+      {
+        method: "POST",
+      },
+    ),
+
+  updateProviderCredentials: (
+    provider: "paystack" | "flutterwave",
+    projectId: string,
+    credentials: {
+      secretKey?: string;
+      webhookSecretHash?: string;
+    },
+  ) =>
+    fetcher<ProviderConfigRecord>(
+      `/proxy/dashboard/providers/${encodeURIComponent(provider)}/credentials${buildQuery({ projectId })}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(credentials),
+      },
+    ),
+
+  createProviderCredentials: (
+    provider: "paystack" | "flutterwave",
+    projectId: string,
+    credentials: {
+      secretKey?: string;
+      webhookSecretHash?: string;
+    },
+  ) =>
+    fetcher<ProviderConfigRecord>(
+      `/proxy/dashboard/providers/${encodeURIComponent(provider)}/credentials${buildQuery({ projectId })}`,
+      {
+        method: "POST",
+        body: JSON.stringify(credentials),
+      },
+    ),
+
   getProjects: (params: ProjectListParams = {}) =>
-    fetcher<{ data: ProjectRecord[]; defaultProject: ProjectRecord | null }>(
+    fetcher<{
+      data: ProjectRecord[];
+      defaultProject: ProjectRecord | null;
+    }>(
       `/proxy/dashboard/projects${buildQuery({ ...params })}`,
     ),
 
-  createProject: (body: { name: string; description?: string }) =>
+  createProject: (body: {
+    name: string;
+    description?: string;
+  }) =>
     fetcher<{ data: ProjectRecord }>("/proxy/dashboard/projects/", {
       method: "POST",
       body: JSON.stringify(body),

@@ -3,10 +3,16 @@
  * All routes are scoped to the authenticated user's projects via projectId.
  */
 
-import type { FastifyPluginAsync } from "fastify";
+import type {
+    FastifyPluginAsync,
+    FastifyReply,
+    FastifyRequest,
+} from "fastify";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 
+import { env } from "../config/env.js";
 import prisma from "../persistence/db.js";
 import { ReplayService } from "../services/replay.service.js";
 
@@ -36,50 +42,91 @@ const updateProviderBodySchema = z.object({
     isActive: z.boolean(),
 });
 
+const updateProviderCredentialsSchema = z
+    .object({
+        secretKey: z.string().min(1).max(4096).optional(),
+        webhookSecretHash: z.string().min(1).max(4096).optional(),
+    })
+    .strict()
+    .refine(
+        (data) =>
+            data.secretKey !== undefined ||
+            data.webhookSecretHash !== undefined,
+        {
+            message: "Provide at least one credential to update.",
+        },
+    );
+
 const replayService = new ReplayService();
 
-function requireProjectId(request: any, reply: any): string | null {
-    const projectId = request.query.projectId as string | undefined;
+type PaymentProvider = "paystack" | "flutterwave";
+
+type WebhookUrlRequest = FastifyRequest<{
+    Params: {
+        projectId: string;
+    };
+}>;
+
+/**
+ * Checks whether the authenticated user owns an active project.
+ */
+async function assertProjectOwnership(
+    projectId: string,
+    userId: string | null | undefined,
+): Promise<boolean> {
+    if (!userId) {
+        return false;
+    }
+
+    const project = await prisma.project.findFirst({
+        where: {
+            id: projectId,
+            userId,
+            archivedAt: null,
+        },
+        select: {
+            id: true,
+        },
+    });
+
+    return project !== null;
+}
+
+/**
+ * Extracts projectId from query parameters.
+ */
+function requireProjectId(
+    request: FastifyRequest,
+    reply: FastifyReply,
+): string | null {
+    const query = request.query as { projectId?: string };
+    const projectId = query.projectId;
 
     if (!projectId) {
         void reply.code(400).send({
             error: "Validation Error",
             message: "projectId is required.",
         });
+
         return null;
     }
 
     return projectId;
 }
 
-async function assertProjectOwnership(
-    prisma: any,
-    projectId: string,
-    userId: string | null,
-): Promise<boolean> {
-    if (!userId) return false;
-
-    const project = await prisma.project.findFirst({
-        where: { id: projectId, userId, archivedAt: null },
-        select: { id: true },
-    });
-
-    return Boolean(project);
-}
-
-export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
-    // 1. Overview Dashboard Stats (project-scoped)
-    fastify.get("/overview", async (request, reply) => {
+/**
+ * Generates or retrieves a project-specific provider webhook URL.
+ *
+ * Existing tokens are reused. Tokens are never silently rotated.
+ */
+function createWebhookUrlHandler(provider: PaymentProvider) {
+    return async (request: WebhookUrlRequest, reply: FastifyReply) => {
+        const { projectId } = request.params;
         const userId = request.userId;
-        const projectId = requireProjectId(request, reply);
-        if (!projectId || !userId) return;
-        const uid = userId!;
 
-        const isOwner = await assertProjectOwnership(
-            prisma,
-            projectId,
-            userId,
-        );
+        // 1. Verify project ownership.
+        const isOwner = await assertProjectOwnership(projectId, userId);
+
         if (!isOwner) {
             return reply.code(404).send({
                 error: "Not Found",
@@ -87,7 +134,104 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
             });
         }
 
-        const projectWhere: Prisma.TransactionWhereInput = { projectId };
+        // 2. Find the provider configuration belonging to this project.
+        const providerConfig = await prisma.providerConfig.findFirst({
+            where: {
+                projectId,
+                provider,
+            },
+            select: {
+                id: true,
+                webhookToken: true,
+            },
+        });
+
+        if (!providerConfig) {
+            return reply.code(404).send({
+                error: "Not Found",
+                message: `${provider} is not configured for this project.`,
+            });
+        }
+
+        // 3. Reuse the existing token if one has already been generated.
+        let token: string | null = providerConfig.webhookToken;
+        let generated = false;
+
+        if (!token) {
+            const newToken = randomBytes(32).toString("hex");
+
+            const updatedCount = await prisma.$executeRaw`
+                UPDATE "ProviderConfig"
+                SET "webhookToken" = ${newToken}
+                WHERE "id" = ${providerConfig.id}
+                AND "webhookToken" IS NULL
+            `;
+
+            generated = updatedCount > 0;
+
+            // Read the persisted token. Another request may have created it first.
+            const updatedConfig = await prisma.providerConfig.findUnique({
+                where: {
+                    id: providerConfig.id,
+                },
+                select: {
+                    webhookToken: true,
+                },
+            });
+
+            token = updatedConfig?.webhookToken ?? null;
+        }
+
+        if (!token) {
+            request.log.error(
+                {
+                    providerConfigId: providerConfig.id,
+                },
+                "Failed to generate provider webhook token.",
+            );
+
+            return reply.code(500).send({
+                error: "Internal Server Error",
+                message: "Could not generate the webhook URL.",
+            });
+        }
+
+        // 4. Build the public inbound webhook URL.
+        const baseUrl = env.API_PUBLIC_URL.replace(/\/+$/, "");
+
+        const webhookUrl = `${baseUrl}/webhooks/${provider}/${token}`;
+
+        return reply.code(200).send({
+            provider,
+            projectId,
+            webhookUrl,
+            generated,
+        });
+    };
+}
+
+export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
+    // 1. Overview Dashboard Stats (project-scoped)
+    fastify.get("/overview", async (request, reply) => {
+        const userId = request.userId;
+        const projectId = requireProjectId(request, reply);
+
+        if (!projectId || !userId) {
+            return;
+        }
+
+        const isOwner = await assertProjectOwnership(projectId, userId);
+
+        if (!isOwner) {
+            return reply.code(404).send({
+                error: "Not Found",
+                message: "Project not found.",
+            });
+        }
+
+        const projectWhere: Prisma.TransactionWhereInput = {
+            projectId,
+        };
 
         const [
             totalTransactions,
@@ -101,29 +245,55 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
             pendingWebhooks,
             failedWebhooks,
         ] = await Promise.all([
-            prisma.transaction.count({ where: projectWhere }),
             prisma.transaction.count({
-                where: { ...projectWhere, status: "succeeded" },
-            }),
-            prisma.transaction.count({
-                where: { ...projectWhere, status: "pending" },
-            }),
-            prisma.transaction.count({
-                where: { ...projectWhere, status: "failed" },
-            }),
-            prisma.transaction.aggregate({
-                where: { ...projectWhere, status: "succeeded" },
-                _sum: { amountMinor: true },
-            }),
-            prisma.transaction.groupBy({
-                by: ["provider"],
-                _count: { _all: true },
                 where: projectWhere,
             }),
+
+            prisma.transaction.count({
+                where: {
+                    ...projectWhere,
+                    status: "succeeded",
+                },
+            }),
+
+            prisma.transaction.count({
+                where: {
+                    ...projectWhere,
+                    status: "pending",
+                },
+            }),
+
+            prisma.transaction.count({
+                where: {
+                    ...projectWhere,
+                    status: "failed",
+                },
+            }),
+
+            prisma.transaction.aggregate({
+                where: {
+                    ...projectWhere,
+                    status: "succeeded",
+                },
+                _sum: {
+                    amountMinor: true,
+                },
+            }),
+
+            prisma.transaction.groupBy({
+                by: ["provider"],
+                _count: {
+                    _all: true,
+                },
+                where: projectWhere,
+            }),
+
             prisma.transaction.findMany({
                 where: projectWhere,
                 take: 10,
-                orderBy: { createdAt: "desc" },
+                orderBy: {
+                    createdAt: "desc",
+                },
                 select: {
                     reference: true,
                     provider: true,
@@ -133,18 +303,33 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                     createdAt: true,
                 },
             }),
+
             prisma.providerConfig.findMany({
-                where: { projectId },
+                where: {
+                    projectId,
+                },
                 select: {
                     provider: true,
                     isActive: true,
                 },
             }),
+
             prisma.webhookEvent.count({
-                where: { providerConfig: { projectId }, status: "pending" },
+                where: {
+                    providerConfig: {
+                        projectId,
+                    },
+                    status: "pending",
+                },
             }),
+
             prisma.webhookEvent.count({
-                where: { providerConfig: { projectId }, status: "failed" },
+                where: {
+                    providerConfig: {
+                        projectId,
+                    },
+                    status: "failed",
+                },
             }),
         ]);
 
@@ -154,12 +339,15 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 successfulTransactions,
                 pendingTransactions,
                 failedTransactions,
-                successfulVolumeMinor: successfulVolume._sum.amountMinor ?? 0,
+                successfulVolumeMinor:
+                    successfulVolume._sum.amountMinor ?? 0,
             },
+
             transactionsByProvider: transactionsByProvider.map((row) => ({
                 provider: row.provider,
                 count: row._count._all,
             })),
+
             recentTransactions,
             providers,
             pendingWebhooks,
@@ -167,24 +355,24 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
         };
     });
 
-    // 2. Paginated & Filterable Transactions List (project-scoped)
+    // 2. Paginated & Filterable Transactions List
     fastify.get("/transactions", async (request, reply) => {
         const userId = request.userId;
+
         const parsed = transactionsQuerySchema.safeParse(request.query);
+
         if (!parsed.success) {
-            return reply.status(400).send({
+            return reply.code(400).send({
                 message: "Invalid query parameters",
                 details: parsed.error.flatten().fieldErrors,
             });
         }
 
-        const { projectId } = parsed.data;
+        const { projectId, page, limit, provider, status, search } =
+            parsed.data;
 
-        const isOwner = await assertProjectOwnership(
-            prisma,
-            projectId,
-            userId,
-        );
+        const isOwner = await assertProjectOwnership(projectId, userId);
+
         if (!isOwner) {
             return reply.code(404).send({
                 error: "Not Found",
@@ -192,21 +380,40 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
             });
         }
 
-        const { page, limit, provider, status, search } = parsed.data;
         const skip = (page - 1) * limit;
 
-        const where: Prisma.TransactionWhereInput = { projectId };
+        const where: Prisma.TransactionWhereInput = {
+            projectId,
+        };
+
         if (provider !== undefined) {
             where.provider = provider;
         }
+
         if (status !== undefined) {
             where.status = status;
         }
+
         if (search !== undefined) {
             where.OR = [
-                { reference: { contains: search, mode: "insensitive" } },
-                { customerEmail: { contains: search, mode: "insensitive" } },
-                { providerTransactionId: { contains: search, mode: "insensitive" } },
+                {
+                    reference: {
+                        contains: search,
+                        mode: "insensitive",
+                    },
+                },
+                {
+                    customerEmail: {
+                        contains: search,
+                        mode: "insensitive",
+                    },
+                },
+                {
+                    providerTransactionId: {
+                        contains: search,
+                        mode: "insensitive",
+                    },
+                },
             ];
         }
 
@@ -215,9 +422,14 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 where,
                 take: limit,
                 skip,
-                orderBy: { createdAt: "desc" },
+                orderBy: {
+                    createdAt: "desc",
+                },
             }),
-            prisma.transaction.count({ where }),
+
+            prisma.transaction.count({
+                where,
+            }),
         ]);
 
         return {
@@ -231,14 +443,16 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
         };
     });
 
-    // 3. Single Transaction Detail (project-scoped)
+    // 3. Single Transaction Detail
     fastify.get<{ Params: { reference: string } }>(
         "/transactions/:reference",
         async (request, reply) => {
             const userId = request.userId;
+
             const parsed = projectQuerySchema.safeParse(request.query);
+
             if (!parsed.success) {
-                return reply.status(400).send({
+                return reply.code(400).send({
                     message: "Invalid query parameters",
                     details: parsed.error.flatten().fieldErrors,
                 });
@@ -246,11 +460,8 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
 
             const { projectId } = parsed.data;
 
-            const isOwner = await assertProjectOwnership(
-                prisma,
-                projectId,
-                userId,
-            );
+            const isOwner = await assertProjectOwnership(projectId, userId);
+
             if (!isOwner) {
                 return reply.code(404).send({
                     error: "Not Found",
@@ -258,20 +469,23 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 });
             }
 
-            const uid = userId!;
-
             const transaction = await prisma.transaction.findFirst({
                 where: {
                     reference: request.params.reference,
                     projectId,
-                    project: { userId: uid },
                 },
-                include: { refunds: { orderBy: { createdAt: "desc" } } },
+                include: {
+                    refunds: {
+                        orderBy: {
+                            createdAt: "desc",
+                        },
+                    },
+                },
             });
 
             if (!transaction) {
-                return reply.status(404).send({
-                    message: `Transaction '${request.params.reference}' not found`,
+                return reply.code(404).send({
+                    message: `Transaction '${request.params.reference}' not found.`,
                 });
             }
 
@@ -279,24 +493,23 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
         },
     );
 
-    // 4. Paginated & Filterable Webhooks List (project-scoped)
+    // 4. Paginated & Filterable Webhooks List
     fastify.get("/webhooks", async (request, reply) => {
         const userId = request.userId;
+
         const parsed = webhooksQuerySchema.safeParse(request.query);
+
         if (!parsed.success) {
-            return reply.status(400).send({
+            return reply.code(400).send({
                 message: "Invalid query parameters",
                 details: parsed.error.flatten().fieldErrors,
             });
         }
 
-        const { projectId } = parsed.data;
+        const { projectId, page, limit, provider, status } = parsed.data;
 
-        const isOwner = await assertProjectOwnership(
-            prisma,
-            projectId,
-            userId,
-        );
+        const isOwner = await assertProjectOwnership(projectId, userId);
+
         if (!isOwner) {
             return reply.code(404).send({
                 error: "Not Found",
@@ -304,15 +517,15 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
             });
         }
 
-        const { page, limit, provider, status } = parsed.data;
         const skip = (page - 1) * limit;
 
         const where: Prisma.WebhookEventWhereInput = {
             providerConfig: {
                 projectId,
-                ...(provider !== undefined && { provider }),
+                ...(provider !== undefined ? { provider } : {}),
             },
         };
+
         if (status !== undefined) {
             where.status = status;
         }
@@ -322,10 +535,21 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 where,
                 take: limit,
                 skip,
-                orderBy: { createdAt: "desc" },
-                include: { attempts: { orderBy: { createdAt: "desc" } } },
+                orderBy: {
+                    createdAt: "desc",
+                },
+                include: {
+                    attempts: {
+                        orderBy: {
+                            createdAt: "desc",
+                        },
+                    },
+                },
             }),
-            prisma.webhookEvent.count({ where }),
+
+            prisma.webhookEvent.count({
+                where,
+            }),
         ]);
 
         return {
@@ -339,14 +563,16 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
         };
     });
 
-    // 5. Single Webhook Detail (project-scoped)
+    // 5. Single Webhook Detail
     fastify.get<{ Params: { id: string } }>(
         "/webhooks/:id",
         async (request, reply) => {
             const userId = request.userId;
+
             const parsed = projectQuerySchema.safeParse(request.query);
+
             if (!parsed.success) {
-                return reply.status(400).send({
+                return reply.code(400).send({
                     message: "Invalid query parameters",
                     details: parsed.error.flatten().fieldErrors,
                 });
@@ -354,11 +580,8 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
 
             const { projectId } = parsed.data;
 
-            const isOwner = await assertProjectOwnership(
-                prisma,
-                projectId,
-                userId,
-            );
+            const isOwner = await assertProjectOwnership(projectId, userId);
+
             if (!isOwner) {
                 return reply.code(404).send({
                     error: "Not Found",
@@ -366,22 +589,25 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 });
             }
 
-            const uid = userId!;
-
             const webhookEvent = await prisma.webhookEvent.findFirst({
                 where: {
                     id: request.params.id,
                     providerConfig: {
                         projectId,
-                        project: { userId: uid },
                     },
                 },
-                include: { attempts: { orderBy: { createdAt: "desc" } } },
+                include: {
+                    attempts: {
+                        orderBy: {
+                            createdAt: "desc",
+                        },
+                    },
+                },
             });
 
             if (!webhookEvent) {
-                return reply.status(404).send({
-                    message: `Webhook event '${request.params.id}' not found`,
+                return reply.code(404).send({
+                    message: `Webhook event '${request.params.id}' not found.`,
                 });
             }
 
@@ -389,14 +615,16 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
         },
     );
 
-    // 6. Replay Webhook (project-scoped)
+    // 6. Replay Webhook
     fastify.post<{ Params: { id: string } }>(
         "/webhooks/:id/replay",
         async (request, reply) => {
             const userId = request.userId;
+
             const parsed = projectQuerySchema.safeParse(request.query);
+
             if (!parsed.success) {
-                return reply.status(400).send({
+                return reply.code(400).send({
                     message: "Invalid query parameters",
                     details: parsed.error.flatten().fieldErrors,
                 });
@@ -404,11 +632,8 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
 
             const { projectId } = parsed.data;
 
-            const isOwner = await assertProjectOwnership(
-                prisma,
-                projectId,
-                userId,
-            );
+            const isOwner = await assertProjectOwnership(projectId, userId);
+
             if (!isOwner) {
                 return reply.code(404).send({
                     error: "Not Found",
@@ -416,36 +641,41 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 });
             }
 
-            const uid = userId!;
-
             const existing = await prisma.webhookEvent.findFirst({
                 where: {
                     id: request.params.id,
                     providerConfig: {
                         projectId,
-                        project: { userId: uid },
                     },
                 },
-                select: { id: true },
+                select: {
+                    id: true,
+                },
             });
 
             if (!existing) {
-                return reply.status(404).send({
-                    message: `Webhook event '${request.params.id}' not found`,
+                return reply.code(404).send({
+                    message: `Webhook event '${request.params.id}' not found.`,
                 });
             }
 
             await replayService.replayEvent(request.params.id, projectId);
-            return { message: "Replay completed", id: request.params.id };
+
+            return {
+                message: "Replay requested.",
+                id: request.params.id,
+            };
         },
     );
 
-    // 7. List Provider Configurations (project-scoped)
+    // 7. List Provider Configurations
     fastify.get("/providers", async (request, reply) => {
         const userId = request.userId;
+
         const parsed = projectQuerySchema.safeParse(request.query);
+
         if (!parsed.success) {
-            return reply.status(400).send({
+            return reply.code(400).send({
                 message: "Invalid query parameters",
                 details: parsed.error.flatten().fieldErrors,
             });
@@ -453,11 +683,8 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
 
         const { projectId } = parsed.data;
 
-        const isOwner = await assertProjectOwnership(
-            prisma,
-            projectId,
-            userId,
-        );
+        const isOwner = await assertProjectOwnership(projectId, userId);
+
         if (!isOwner) {
             return reply.code(404).send({
                 error: "Not Found",
@@ -466,32 +693,181 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
         }
 
         const configs = await prisma.providerConfig.findMany({
-            where: { projectId },
-            orderBy: { provider: "asc" },
+            where: {
+                projectId,
+            },
+            orderBy: {
+                provider: "asc",
+            },
             select: {
                 id: true,
                 provider: true,
                 isActive: true,
+                secretKey: true,
                 webhookSecretHash: true,
+                webhookToken: true,
                 createdAt: true,
                 updatedAt: true,
             },
         });
 
-        return configs.map(({ webhookSecretHash, ...rest }) => ({
-            ...rest,
-            hasWebhookSecret: Boolean(webhookSecretHash),
-        }));
+        return configs.map(
+            ({ secretKey, webhookSecretHash, webhookToken, ...rest }) => ({
+                ...rest,
+                hasSecretKey: Boolean(secretKey),
+                hasWebhookSecret: Boolean(webhookSecretHash),
+                hasWebhookUrl: Boolean(webhookToken),
+            }),
+        );
     });
 
-    // 8. Toggle Provider Active Status (project-scoped)
+
+    const createProviderSchema = z.object({
+        secretKey: z.string().trim().min(1, "Provider secret key is required"),
+        webhookSecretHash: z.string().trim().min(1).optional(),
+    });
+
+    type CreateProviderBody = z.infer<typeof createProviderSchema>;
+
+    fastify.post<{ Params: { provider: string } }>(
+        "/providers/:provider/credentials",
+        async (request, reply) => {
+            const projectId = requireProjectId(request, reply);
+
+            if (!projectId) return;
+
+            const userId = request.userId;
+
+            if (!userId) {
+                return reply.code(401).send({
+                    error: "Unauthorized",
+                    message: "Authentication is required.",
+                });
+            }
+
+            // Validate request body.
+            const parsed = createProviderSchema.safeParse(request.body);
+
+            if (!parsed.success) {
+                return reply.code(400).send({
+                    error: "Validation error",
+                    message: parsed.error.issues[0]?.message ?? "Invalid request body.",
+                });
+            }
+
+            const provider = request.params.provider;
+
+            if (provider !== "paystack" && provider !== "flutterwave") {
+                return reply.code(400).send({
+                    error: "Validation Error",
+                    message: "Unsupported payment provider.",
+                });
+            }
+
+            const { secretKey, webhookSecretHash } = parsed.data;
+
+            // Flutterwave requires its webhook secret hash for webhook verification.
+            if (provider === "flutterwave" && !webhookSecretHash) {
+                return reply.code(400).send({
+                    error: "Validation error",
+                    message: "Flutterwave webhook secret hash is required.",
+                });
+            }
+
+            // Verify project ownership.
+            const ownsProject = await assertProjectOwnership(projectId, userId);
+
+            if (!ownsProject) {
+                return reply.code(404).send({
+                    error: "Not found",
+                    message: "Project not found.",
+                });
+            }
+
+            try {
+                // Prevent duplicate provider configurations.
+                const existingConfig = await prisma.providerConfig.findUnique({
+                    where: {
+                        projectId_provider: {
+                            projectId,
+                            provider,
+                        },
+                    },
+                    select: { id: true },
+                });
+
+                if (existingConfig) {
+                    return reply.code(409).send({
+                        error: "Conflict",
+                        message: `${provider} is already configured for this project.`,
+                    });
+                }
+
+                const config = await prisma.providerConfig.create({
+                    data: {
+                        projectId,
+                        provider,
+                        secretKey,
+                        webhookSecretHash: webhookSecretHash ?? null,
+                    },
+                    select: {
+                        id: true,
+                        projectId: true,
+                        provider: true,
+                        isActive: true,
+                        webhookToken: true,
+                        createdAt: true,
+                    },
+                });
+
+                return reply.code(201).send({
+                    message: `${provider} configuration created successfully.`,
+                    provider: {
+                        id: config.id,
+                        projectId: config.projectId,
+                        provider: config.provider,
+                        isActive: config.isActive,
+                        hasWebhookSecret: Boolean(webhookSecretHash),
+                        hasWebhookUrl: Boolean(config.webhookToken),
+                        createdAt: config.createdAt,
+                    },
+                });
+            } catch (error) {
+                // Handle concurrent requests that attempt to create the same config.
+                if (
+                    typeof error === "object" &&
+                    error !== null &&
+                    "code" in error &&
+                    error.code === "P2002"
+                ) {
+                    return reply.code(409).send({
+                        error: "Conflict",
+                        message: `${provider} is already configured for this project.`,
+                    });
+                }
+
+                request.log.error(error, "Failed to create provider configuration");
+
+                return reply.code(500).send({
+                    error: "Internal server error",
+                    message: "Could not create provider configuration.",
+                });
+            }
+        },
+    );
+
+
+    // 8. Save or Update Provider Credentials
     fastify.patch<{ Params: { provider: string } }>(
-        "/providers/:provider",
+        "/providers/:provider/credentials",
         async (request, reply) => {
             const userId = request.userId;
+
+            // Validate project ownership.
             const parsed = projectQuerySchema.safeParse(request.query);
+
             if (!parsed.success) {
-                return reply.status(400).send({
+                return reply.code(400).send({
                     message: "Invalid query parameters",
                     details: parsed.error.flatten().fieldErrors,
                 });
@@ -499,11 +875,8 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
 
             const { projectId } = parsed.data;
 
-            const isOwner = await assertProjectOwnership(
-                prisma,
-                projectId,
-                userId,
-            );
+            const isOwner = await assertProjectOwnership(projectId, userId);
+
             if (!isOwner) {
                 return reply.code(404).send({
                     error: "Not Found",
@@ -511,42 +884,204 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                 });
             }
 
-            const bodyParsed = updateProviderBodySchema.safeParse(request.body);
+            // Validate provider.
+            const provider = request.params.provider;
+
+            if (
+                provider !== "paystack" &&
+                provider !== "flutterwave"
+            ) {
+                return reply.code(400).send({
+                    error: "Validation Error",
+                    message: "Unsupported payment provider.",
+                });
+            }
+
+            // Validate submitted credentials.
+            const bodyParsed = updateProviderCredentialsSchema.safeParse(
+                request.body,
+            );
+
             if (!bodyParsed.success) {
-                return reply.status(400).send({
-                    message: "Invalid request body",
+                return reply.code(400).send({
+                    error: "Validation Error",
+                    message: "Invalid provider credentials.",
                     details: bodyParsed.error.flatten().fieldErrors,
                 });
             }
 
+            // Find the provider configuration belonging to this project.
             const existing = await prisma.providerConfig.findFirst({
-                where: { provider: request.params.provider, projectId },
-                select: { id: true },
+                where: {
+                    projectId,
+                    provider,
+                },
+                select: {
+                    id: true,
+                },
             });
 
             if (!existing) {
-                return reply.status(404).send({
-                    message: `Provider '${request.params.provider}' not found`,
+                return reply.code(404).send({
+                    error: "Not Found",
+                    message: `${provider} is not configured for this project.`,
                 });
             }
 
+            const credentials = bodyParsed.data;
+
+            // Only update fields explicitly supplied by the user.
             const updated = await prisma.providerConfig.update({
-                where: { id: existing.id },
-                data: { isActive: bodyParsed.data.isActive },
+                where: {
+                    id: existing.id,
+                },
+                data: {
+                    ...(credentials.secretKey !== undefined
+                        ? { secretKey: credentials.secretKey }
+                        : {}),
+
+                    ...(credentials.webhookSecretHash !== undefined
+                        ? {
+                            webhookSecretHash:
+                                credentials.webhookSecretHash,
+                        }
+                        : {}),
+                },
                 select: {
                     id: true,
                     provider: true,
                     isActive: true,
+                    secretKey: true,
                     webhookSecretHash: true,
+                    webhookToken: true,
                     createdAt: true,
                     updatedAt: true,
                 },
             });
 
-            const { webhookSecretHash, ...rest } = updated;
+            // Never return credential values to the browser.
+            const {
+                secretKey,
+                webhookSecretHash,
+                webhookToken,
+                ...safeConfig
+            } = updated;
+
+            return reply.code(200).send({
+                ...safeConfig,
+                hasSecretKey: Boolean(secretKey),
+                hasWebhookSecret: Boolean(webhookSecretHash),
+                hasWebhookUrl: Boolean(webhookToken),
+                message: "Provider credentials updated successfully.",
+            });
+        },
+    );
+
+    // 8. Generate or Retrieve Paystack Webhook URL
+    fastify.post<{ Params: { projectId: string } }>(
+        "/projects/:projectId/providers/paystack/webhook-url",
+        createWebhookUrlHandler("paystack"),
+    );
+
+    // 9. Generate or Retrieve Flutterwave Webhook URL
+    fastify.post<{ Params: { projectId: string } }>(
+        "/projects/:projectId/providers/flutterwave/webhook-url",
+        createWebhookUrlHandler("flutterwave"),
+    );
+
+    // 10. Toggle Provider Active Status
+    fastify.patch<{ Params: { provider: string } }>(
+        "/providers/:provider",
+        async (request, reply) => {
+            const userId = request.userId;
+
+            const parsed = projectQuerySchema.safeParse(request.query);
+
+            if (!parsed.success) {
+                return reply.code(400).send({
+                    message: "Invalid query parameters",
+                    details: parsed.error.flatten().fieldErrors,
+                });
+            }
+
+            const { projectId } = parsed.data;
+
+            const isOwner = await assertProjectOwnership(projectId, userId);
+
+            if (!isOwner) {
+                return reply.code(404).send({
+                    error: "Not Found",
+                    message: "Project not found.",
+                });
+            }
+
+            const bodyParsed = updateProviderBodySchema.safeParse(
+                request.body,
+            );
+
+            if (!bodyParsed.success) {
+                return reply.code(400).send({
+                    message: "Invalid request body",
+                    details: bodyParsed.error.flatten().fieldErrors,
+                });
+            }
+
+            const provider = request.params.provider;
+
+            if (provider !== "paystack" && provider !== "flutterwave") {
+                return reply.code(400).send({
+                    error: "Validation Error",
+                    message: "Unsupported payment provider.",
+                });
+            }
+
+            const existing = await prisma.providerConfig.findFirst({
+                where: {
+                    provider,
+                    projectId,
+                },
+                select: {
+                    id: true,
+                },
+            });
+
+            if (!existing) {
+                return reply.code(404).send({
+                    message: `Provider '${provider}' not found.`,
+                });
+            }
+
+            const updated = await prisma.providerConfig.update({
+                where: {
+                    id: existing.id,
+                },
+                data: {
+                    isActive: bodyParsed.data.isActive,
+                },
+                select: {
+                    id: true,
+                    provider: true,
+                    isActive: true,
+                    secretKey: true,
+                    webhookSecretHash: true,
+                    webhookToken: true,
+                    createdAt: true,
+                    updatedAt: true,
+                },
+            });
+
+            const {
+                webhookSecretHash,
+                webhookToken,
+                secretKey,
+                ...rest
+            } = updated;
+
             return {
                 ...rest,
+                hasSecretKey: Boolean(secretKey),
                 hasWebhookSecret: Boolean(webhookSecretHash),
+                hasWebhookUrl: Boolean(webhookToken),
             };
         },
     );
