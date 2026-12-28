@@ -130,6 +130,14 @@ export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
                 });
             }
 
+            request.log.info({
+                rawBodyIsBuffer: Buffer.isBuffer(rawBody),
+                rawBodyType: typeof rawBody,
+                rawBodyConstructor: rawBody?.constructor?.name,
+                rawBodyLength: rawBody?.length,
+                rawBodyPreview: rawBody?.toString("utf8").slice(0, 100),
+            }, "PAYSTACK RAW BODY BEFORE SDK");
+
             // 6. Normalize the verified webhook event.
             const event = projectPaybridge.normaliseWebhookEvent({
                 provider: provider as Provider,

@@ -35,12 +35,33 @@ export function verifyPaystackWebhookSignature(
 export function normalisePaystackWebhookEvent(
     input: Omit<NormaliseWebhookEventInput, "provider">,
 ): PayBridgeWebhookEvent {
-    const payload =
-        typeof input.rawBody === "string"
-            ? JSON.parse(input.rawBody)
-            : input.rawBody;
+
+
+    console.log("[SDK INPUT]", {
+        isBuffer: Buffer.isBuffer(input.rawBody),
+        type: typeof input.rawBody,
+        constructor: (input.rawBody as any)?.constructor?.name,
+    });
+
+    const rawBody = input.rawBody;
+
+    const payload = Buffer.isBuffer(rawBody)
+        ? JSON.parse(rawBody.toString("utf8"))
+        : typeof rawBody === "string"
+            ? JSON.parse(rawBody)
+            : rawBody;
+
+    console.log("[SDK PARSED PAYLOAD]", {
+        type: typeof payload,
+        isBuffer: Buffer.isBuffer(payload),
+        keys: payload && typeof payload === "object"
+            ? Object.keys(payload)
+            : [],
+        event: (payload as any)?.event,
+    });
 
     const envelope = paystackWebhookEnvelopeSchema.parse(payload);
+
     const occurredAt = new Date().toISOString();
 
     switch (envelope.event) {

@@ -33,9 +33,11 @@ export function normaliseFlutterwaveWebhookEvent(
     input: Omit<NormaliseWebhookEventInput, "provider">,
 ): PayBridgeWebhookEvent {
     const payload =
-        typeof input.rawBody === "string"
-            ? JSON.parse(input.rawBody)
-            : input.rawBody;
+        Buffer.isBuffer(input.rawBody)
+            ? JSON.parse(input.rawBody.toString("utf8"))
+            : typeof input.rawBody === "string"
+                ? JSON.parse(input.rawBody)
+                : input.rawBody;
 
     const envelope = flutterwaveWebhookEnvelopeSchema.parse(payload);
     const occurredAt = new Date().toISOString();
