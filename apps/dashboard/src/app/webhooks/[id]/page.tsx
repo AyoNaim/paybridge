@@ -2,8 +2,9 @@
 "use client";
 
 import { use, useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
+import { useProject } from "@/lib/project-context";
 import { formatDateTime } from "@/lib/formatters";
 import type { WebhookEventRecord } from "@/lib/types";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -93,7 +94,7 @@ function SectionHeading({
 }
 
 function ProviderIndicator({ provider }: { provider: string }) {
-  const normalized = provider.toLowerCase();
+  const normalized = (provider ?? "").toLowerCase();
 
   return (
     <span className="inline-flex items-center gap-2 text-[12px] font-medium capitalize text-[#465149]">
@@ -106,7 +107,7 @@ function ProviderIndicator({ provider }: { provider: string }) {
               : "bg-[#929b94]"
           }`}
       />
-      {provider}
+      {provider ?? "unknown"}
     </span>
   );
 }
@@ -118,6 +119,10 @@ export default function WebhookDetailPage({
 }) {
   const params = use(paramsPromise);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const { activeProjectId } = useProject();
+
+  const projectId = searchParams.get("projectId") ?? activeProjectId ?? undefined;
 
   const [event, setEvent] = useState<WebhookEventRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -130,7 +135,7 @@ export default function WebhookDetailPage({
     setError(null);
 
     try {
-      const data = await apiClient.getWebhookById(params.id);
+      const data = await apiClient.getWebhookById(params.id, projectId);
       setEvent(data);
     } catch (err) {
       const msg =
@@ -144,7 +149,7 @@ export default function WebhookDetailPage({
     } finally {
       setLoading(false);
     }
-  }, [params.id, router]);
+  }, [params.id, projectId, router]);
 
   useEffect(() => {
     void loadEvent();
@@ -157,7 +162,7 @@ export default function WebhookDetailPage({
     setReplayMessage(null);
 
     try {
-      await apiClient.replayWebhook(event.id);
+      await apiClient.replayWebhook(event.id, projectId);
       setReplayMessage("Replay request accepted. Event details refreshed.");
       await loadEvent();
     } catch (err) {

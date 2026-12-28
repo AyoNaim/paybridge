@@ -544,6 +544,11 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                             createdAt: "desc",
                         },
                     },
+                    providerConfig: {
+                        select: {
+                            provider: true,
+                        },
+                    },
                 },
             }),
 
@@ -553,7 +558,10 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
         ]);
 
         return {
-            data,
+            data: data.map((row) => ({
+                ...row,
+                provider: row.providerConfig?.provider ?? "unknown",
+            })),
             pagination: {
                 page,
                 limit,
@@ -602,16 +610,25 @@ export const dashboardRoutes: FastifyPluginAsync = async (fastify) => {
                             createdAt: "desc",
                         },
                     },
+                    providerConfig: {
+                        select: {
+                            provider: true,
+                        },
+                    },
                 },
             });
 
             if (!webhookEvent) {
-                return reply.code(404).send({
-                    message: `Webhook event '${request.params.id}' not found.`,
+                return reply.status(404).send({
+                    message: `Webhook event '${request.params.id}' not found`,
                 });
             }
 
-            return webhookEvent;
+            const { providerConfig, ...rest } = webhookEvent;
+            return {
+                ...rest,
+                provider: providerConfig?.provider ?? "unknown",
+            };
         },
     );
 

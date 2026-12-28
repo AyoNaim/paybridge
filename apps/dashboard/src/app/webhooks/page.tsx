@@ -56,7 +56,7 @@ function FilterIcon() {
 }
 
 function ProviderIndicator({ provider }: { provider: string }) {
-  const normalized = provider.toLowerCase();
+  const normalized = (provider ?? "").toLowerCase();
 
   return (
     <span className="inline-flex items-center gap-2 text-[13px] font-medium capitalize text-[#414a44]">
@@ -69,7 +69,7 @@ function ProviderIndicator({ provider }: { provider: string }) {
               : "bg-[#929b94]"
           }`}
       />
-      {provider}
+      {provider ?? "unknown"}
     </span>
   );
 }
