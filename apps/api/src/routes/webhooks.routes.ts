@@ -10,7 +10,7 @@
  */
 
 import type { FastifyPluginAsync } from "fastify";
-import { PayBridgeClient } from "@paybridge/sdk";
+import { PayBridgeClient, WebhookHeaders } from "@paybridge/sdk";
 import type { ProviderConfig } from "@prisma/client";
 
 import prisma from "../persistence/db.js";
@@ -121,7 +121,7 @@ export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
             const isValid = projectPaybridge.verifyWebhookSignature({
                 provider: provider as Provider,
                 rawBody,
-                headers: request.headers as Record<string, string>,
+                headers: request.headers as WebhookHeaders,
             });
 
             if (!isValid) {
