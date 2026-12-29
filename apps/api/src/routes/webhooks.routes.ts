@@ -15,6 +15,9 @@ import type { ProviderConfig } from "@prisma/client";
 
 import prisma from "../persistence/db.js";
 
+import type { Prisma } from "@prisma/client";
+import { persistWebhookEventAndCreateDeliveries } from "../services/webhook-delivery.service.js";
+
 type Provider = "paystack" | "flutterwave";
 
 /**
@@ -143,18 +146,37 @@ export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
                 provider: provider as Provider,
                 rawBody,
             });
+            // 7. Preserve the original provider payload.
+            const rawPayload = JSON.parse(
+                rawBody.toString("utf8"),
+            ) as Prisma.InputJsonValue;
 
-            // 7. Persist the event against the correct provider configuration.
+            // 8. Persist event and create matching customer delivery records.
             try {
-                await prisma.webhookEvent.create({
-                    data: {
-                        providerConfigId: config.id,
-                        eventType: event.type,
-                        payload: event as any,
-                        dedupKey: event.dedupKey,
-                        status: "pending",
-                    },
+                const result = await persistWebhookEventAndCreateDeliveries({
+                    providerConfigId: config.id,
+                    projectId: config.projectId,
+                    eventType: event.type,
+                    dedupKey: event.dedupKey,
+                    rawPayload,
+                    normalizedPayload: event as unknown as Prisma.InputJsonValue,
                 });
+
+                request.log.info(
+                    {
+                        eventId: result.eventId,
+                        projectId: config.projectId,
+                        eventType: event.type,
+                        deliveryCount: result.deliveryCount,
+                    },
+                    "Webhook event persisted and delivery records created",
+                );
+
+                return reply.code(200).send({
+                    message: "Webhook accepted",
+                    deliveriesCreated: result.deliveryCount,
+                });
+
             } catch (error: unknown) {
                 if (
                     typeof error === "object" &&
@@ -167,15 +189,12 @@ export const webhooksRoutes: FastifyPluginAsync = async (fastify) => {
                     });
                 }
 
+                request.log.error(error, "Failed to persist webhook event");
+
                 throw error;
             }
-
-            // 8. Acknowledge successful receipt.
-            return reply.code(200).send({
-                message: "Webhook accepted and queued for processing",
-            });
-        },
-    );
-};
+        }
+    )
+}
 
 export default webhooksRoutes;
