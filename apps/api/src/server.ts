@@ -18,6 +18,7 @@ import { dashboardRoutes } from "./routes/dashboard.routes.js";
 import { webhookWorker } from "./worker/webhook.worker.js";
 import { authRoutes } from "./routes/auth.routes.js";
 import { projectRoutes } from "./routes/projects.routes.js";
+import { webhookEndpointsRoutes } from "./routes/webhook-endpoints.routes.js";
 
 declare module "fastify" {
     interface FastifyRequest {
@@ -138,6 +139,7 @@ export async function createServer() {
     await fastify.register(dashboardRoutes, { prefix: "/dashboard" });
     await fastify.register(authRoutes);
     await fastify.register(projectRoutes, { prefix: "/dashboard/projects" });
+    await fastify.register(webhookEndpointsRoutes, { prefix: "/dashboard/webhook-endpoints" });
 
     return fastify;
 }
