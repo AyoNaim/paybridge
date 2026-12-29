@@ -1,4 +1,3 @@
-
 import { createHash, timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -16,6 +15,7 @@ import { paymentRoutes } from "./routes/payments.routes.js";
 import { webhooksRoutes } from "./routes/webhooks.routes.js";
 import { dashboardRoutes } from "./routes/dashboard.routes.js";
 import { webhookWorker } from "./worker/webhook.worker.js";
+import { webhookDeliveryWorker } from "./worker/webhook-delivery.worker.js";
 import { authRoutes } from "./routes/auth.routes.js";
 import { projectRoutes } from "./routes/projects.routes.js";
 import { webhookEndpointsRoutes } from "./routes/webhook-endpoints.routes.js";
@@ -131,6 +131,7 @@ export async function createServer() {
     // Stop the background worker cleanly when Fastify closes
     fastify.addHook("onClose", async () => {
         webhookWorker.stop();
+        webhookDeliveryWorker.stop();
     });
 
     await fastify.register(healthRoutes, { prefix: "/health" });
@@ -170,6 +171,7 @@ export async function startServer() {
         });
 
         webhookWorker.start();
+        webhookDeliveryWorker.start();
 
         fastify.log.info(`PayBridge API is running at ${address}`);
     } catch (err) {
