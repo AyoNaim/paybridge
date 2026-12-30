@@ -19,6 +19,14 @@ import type {
   WebhookListParams,
   ProjectRecord,
   ProjectListParams,
+  WebhookEndpointRecord,
+  CreateWebhookEndpointInput,
+  CreateWebhookEndpointResponse,
+  UpdateWebhookEndpointInput,
+  WebhookEndpointListResponse,
+  WebhookEndpointMutationResponse,
+  WebhookEndpointDetailsResponse,
+  WebhookDeliveriesResponse,
 } from "./types";
 
 const SERVER_API_BASE =
@@ -258,4 +266,60 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  getWebhookEndpoints: (projectId: string) =>
+    fetcher<WebhookEndpointListResponse>(
+      `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints`,
+    ),
+
+  createWebhookEndpoint: (
+    projectId: string,
+    body: CreateWebhookEndpointInput,
+  ) =>
+    fetcher<CreateWebhookEndpointResponse>(
+      `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
+
+  updateWebhookEndpoint: (
+    projectId: string,
+    endpointId: string,
+    body: UpdateWebhookEndpointInput,
+  ) =>
+    fetcher<WebhookEndpointMutationResponse>(
+      `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints/${encodeURIComponent(endpointId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      },
+    ),
+
+  deleteWebhookEndpoint: (
+    projectId: string,
+    endpointId: string,
+  ) =>
+    fetcher<{ message: string }>(
+      `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints/${encodeURIComponent(endpointId)}`,
+      {
+        method: "DELETE",
+      },
+    ),
+
+  getWebhookEndpoint: (projectId: string, endpointId: string) =>
+    fetcher<WebhookEndpointDetailsResponse>(
+      `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints/${encodeURIComponent(endpointId)}`
+    ),
+
+  getWebhookDeliveries: (
+    projectId: string,
+    endpointId: string,
+    page = 1,
+    limit = 20
+  ) =>
+    fetcher<WebhookDeliveriesResponse>(
+      `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints/${encodeURIComponent(endpointId)}/deliveries?page=${page}&limit=${limit}`
+    ),
 };

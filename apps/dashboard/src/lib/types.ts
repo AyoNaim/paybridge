@@ -129,3 +129,100 @@ export interface ProjectListParams {
   page?: number;
   limit?: number;
 }
+
+export interface WebhookEndpointRecord {
+  id: string;
+  name: string | null;
+  url: string;
+  events: string[];
+  isActive: boolean;
+  _count: {
+    deliveries: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateWebhookEndpointInput {
+  name?: string;
+  url: string;
+  events?: string[];
+}
+
+export interface UpdateWebhookEndpointInput {
+  name?: string | null;
+  url?: string;
+  events?: string[];
+  isActive?: boolean;
+}
+
+export interface CreateWebhookEndpointResponse {
+  message: string;
+  endpoint: Omit<WebhookEndpointRecord, "_count" | "updatedAt">;
+  signingSecret: string;
+}
+
+export interface WebhookEndpointListResponse {
+  endpoints: WebhookEndpointRecord[];
+}
+
+export interface WebhookEndpointMutationResponse {
+  message: string;
+  endpoint: WebhookEndpointRecord;
+}
+
+export interface WebhookEndpointDetailsResponse {
+  endpoint: WebhookEndpointRecord;
+  stats: {
+    pending: number;
+    processing: number;
+    retrying: number;
+    delivered: number;
+    failed: number;
+  };
+}
+
+export interface WebhookDeliveryAttemptRecord {
+  id: string;
+  attemptNumber: number;
+  responseStatus: number | null;
+  responseBody: string | null;
+  error: string | null;
+  durationMs: number | null;
+  createdAt: string;
+}
+
+export interface WebhookDeliveryRecord {
+  id: string;
+  webhookEventId: string;
+  webhookEndpointId: string;
+  status: string;
+  attemptCount: number;
+  nextAttemptAt: string | null;
+  deliveredAt: string | null;
+  lastResponseStatus: number | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+
+  webhookEvent: {
+    id: string;
+    eventType: string;
+    normalizedPayload: unknown;
+    createdAt: string;
+  };
+
+  attempts: WebhookDeliveryAttemptRecord[];
+}
+
+export interface WebhookDeliveriesResponse {
+  deliveries: WebhookDeliveryRecord[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    hasNextPage: boolean;
+    hasPreviousPage: boolean;
+  };
+}
