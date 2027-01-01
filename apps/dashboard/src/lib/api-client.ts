@@ -27,6 +27,7 @@ import type {
   WebhookEndpointMutationResponse,
   WebhookEndpointDetailsResponse,
   WebhookDeliveriesResponse,
+  RotateWebhookEndpointSecretResponse
 } from "./types";
 
 const SERVER_API_BASE =
@@ -321,5 +322,16 @@ export const apiClient = {
   ) =>
     fetcher<WebhookDeliveriesResponse>(
       `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints/${encodeURIComponent(endpointId)}/deliveries?page=${page}&limit=${limit}`
+    ),
+
+  rotateWebhookEndpointSecret: (
+    projectId: string,
+    endpointId: string,
+  ) =>
+    fetcher<RotateWebhookEndpointSecretResponse>(
+      `/proxy/dashboard/webhook-endpoints/${encodeURIComponent(projectId)}/webhook-endpoints/${encodeURIComponent(endpointId)}/rotate-secret`,
+      {
+        method: "POST",
+      },
     ),
 };

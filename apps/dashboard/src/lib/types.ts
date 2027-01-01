@@ -226,3 +226,7 @@ export interface WebhookDeliveriesResponse {
     hasPreviousPage: boolean;
   };
 }
+
+export interface RotateWebhookEndpointSecretResponse {
+  signingSecret: string;
+}

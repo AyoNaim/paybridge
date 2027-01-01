@@ -59,6 +59,20 @@ const NAV_ITEMS: NavItem[] = [
     ),
   },
   {
+    href: "/webhook-endpoints",
+    label: "Webhook endpoints",
+    match: (pathname) =>
+      pathname === "/webhook-endpoints" ||
+      pathname.startsWith("/webhook-endpoints/"),
+    icon: (
+      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="2.5" y="3.5" width="15" height="13" rx="1.5" />
+        <path d="M6 7.5h8M6 10.5h4" />
+        <circle cx="13.5" cy="13" r="1.5" />
+      </svg>
+    ),
+  },
+  {
     href: "/providers",
     label: "Providers",
     match: (pathname) =>
@@ -94,7 +108,13 @@ function ProjectSelector() {
         <div className="project-selector-header">
           <span className="project-selector-label">Active projects</span>
           <CreateProjectDialog>
-            <Button type="button" size="icon" variant="ghost" className="h-6 w-6" aria-label="Create new project">
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-6 w-6"
+              aria-label="Create new project"
+            >
               <Plus className="h-4 w-4" />
             </Button>
           </CreateProjectDialog>
@@ -109,7 +129,8 @@ function ProjectSelector() {
                 key={project.id}
                 type="button"
                 onClick={() => setActiveProject(project.id)}
-                className={`project-selector-item ${activeProjectId === project.id ? "active" : ""}`}
+                className={`project-selector-item ${activeProjectId === project.id ? "active" : ""
+                  }`}
               >
                 <span className="project-selector-dot" />
                 <span className="project-selector-name">{project.name}</span>
@@ -128,7 +149,8 @@ function ProjectSelector() {
                   key={project.id}
                   type="button"
                   onClick={() => setActiveProject(project.id)}
-                  className={`project-selector-item ${activeProjectId === project.id ? "active" : ""}`}
+                  className={`project-selector-item ${activeProjectId === project.id ? "active" : ""
+                    }`}
                 >
                   <span className="project-selector-dot muted" />
                   <span className="project-selector-name">{project.name}</span>
@@ -294,7 +316,10 @@ export function NavShell({ children }: NavShellProps) {
                   <span className="nav-link-icon">{item.icon}</span>
                   <span className="nav-link-label">{item.label}</span>
                   {active && (
-                    <span className="nav-link-indicator" aria-hidden="true" />
+                    <span
+                      className="nav-link-indicator"
+                      aria-hidden="true"
+                    />
                   )}
                 </Link>
               );
@@ -324,7 +349,9 @@ export function NavShell({ children }: NavShellProps) {
                 <LogoutIcon />
               </span>
               <span>{signingOut ? "Signing out..." : "Sign out"}</span>
-              <span className="logout-arrow" aria-hidden="true">↗</span>
+              <span className="logout-arrow" aria-hidden="true">
+                ↗
+              </span>
             </button>
           </div>
         </div>

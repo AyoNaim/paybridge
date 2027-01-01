@@ -359,6 +359,88 @@ export const webhookEndpointsRoutes: FastifyPluginAsync = async (fastify) => {
         });
     });
 
+
+    // Regenerate the signing secret for a webhook endpoint.
+    fastify.post(
+        "/:projectId/webhook-endpoints/:endpointId/rotate-secret",
+        async (request, reply) => {
+            const { projectId, endpointId } = request.params as {
+                projectId: string;
+                endpointId: string;
+            };
+
+            const userId = request.userId;
+
+            if (!userId) {
+                return reply.code(401).send({
+                    error: "Unauthorized",
+                    message: "Authentication is required.",
+                });
+            }
+
+            // 1. Verify that the authenticated user owns the project.
+            const project = await prisma.project.findFirst({
+                where: {
+                    id: projectId,
+                    userId,
+                },
+                select: {
+                    id: true,
+                },
+            });
+
+            if (!project) {
+                return reply.code(404).send({
+                    message: "Project not found",
+                });
+            }
+
+            // 2. Verify that the endpoint belongs to this project.
+            const existingEndpoint =
+                await prisma.webhookEndpoint.findFirst({
+                    where: {
+                        id: endpointId,
+                        projectId,
+                    },
+                    select: {
+                        id: true,
+                    },
+                });
+
+            if (!existingEndpoint) {
+                return reply.code(404).send({
+                    message: "Webhook endpoint not found",
+                });
+            }
+
+            // 3. Generate a cryptographically secure replacement secret.
+            const signingSecret = randomBytes(32).toString("hex");
+
+            // 4. Replace the existing secret in the database.
+            await prisma.webhookEndpoint.update({
+                where: {
+                    id: endpointId,
+                },
+                data: {
+                    signingSecret,
+                },
+                select: {
+                    id: true,
+                },
+            });
+
+            // Prevent the one-time secret from being cached.
+            reply.header("Cache-Control", "no-store");
+
+            // 5. Return the new secret exactly once.
+            return reply.send({
+                message: "Webhook signing secret regenerated successfully",
+                signingSecret,
+            });
+        }
+    );
+
+
     // Update an endpoint.
     fastify.patch(
         "/:projectId/webhook-endpoints/:endpointId",
